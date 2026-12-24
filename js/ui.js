@@ -119,22 +119,24 @@
   const photoPicker = (start, cover, albums) => {
     // albums: { options, start } adds a "goes under" menu to each photo, kept in step with the list
     const list = [...(start || [])], tags = list.map((s, i) => (albums && albums.start && albums.start[i]) || "");
+    const times = list.map((s, i) => (albums && albums.added && albums.added[i]) || 0); // when each photo was uploaded
     const strip = h("div.strip");
     const draw = () => strip.replaceChildren(...list.map((src, i) => h("div.thumb",
       img(src, { alt: "Photo " + (i + 1) }),
-      h("button.icon-btn", { type: "button", "aria-label": "Remove photo " + (i + 1), onclick: () => { list.splice(i, 1); tags.splice(i, 1); draw(); } }, icon("close")),
+      h("button.icon-btn", { type: "button", "aria-label": "Remove photo " + (i + 1), onclick: () => { list.splice(i, 1); tags.splice(i, 1); times.splice(i, 1); draw(); } }, icon("close")),
       albums && h("select", { "aria-label": `Where photo ${i + 1} goes`, onchange: (e) => (tags[i] = e.target.value) }, albums.options.map((o) => h("option", { value: o.id, selected: o.id === tags[i] }, o.name))),
       cover && (i === 0 ? h("span.cover-tag", icon("star"), "Cover")
-        : h("button.linkish", { type: "button", "aria-label": `Use photo ${i + 1} as the cover`, onclick: () => { list.unshift(...list.splice(i, 1)); tags.unshift(...tags.splice(i, 1)); draw(); } }, "Use as cover")))));
+        : h("button.linkish", { type: "button", "aria-label": `Use photo ${i + 1} as the cover`, onclick: () => { list.unshift(...list.splice(i, 1)); tags.unshift(...tags.splice(i, 1)); times.unshift(...times.splice(i, 1)); draw(); } }, "Use as cover")))));
     const input = h("input", { type: "file", accept: "image/*,.heic,.heif", multiple: true, onchange: async () => {
+      const now = Date.now(); // photos chosen together count as one upload and keep their order
       for (const f of [...input.files]) {
-        try { list.push(await shrink(f)); tags.push(""); }
+        try { list.push(await shrink(f)); tags.push(""); times.push(now); }
         catch (e) { toast(`"${f.name}" couldn't be opened. Try saving it as a JPEG first.`); }
       }
       input.value = ""; draw();
     } });
     draw();
-    return { el: h("div", strip, h("label.file", icon("upload"), "Choose photos", input)), get: () => list, tags: () => tags };
+    return { el: h("div", strip, h("label.file", icon("upload"), "Choose photos", input)), get: () => list, tags: () => tags, times: () => times };
   };
 
   /* One form for everything. fields: [{ key, label, type, help, options, required }]
@@ -159,9 +161,9 @@
         return h("fieldset", h("legend", f.label), f.help && h("p.help", f.help), c.el);
       }
       if (f.type === "photos") {
-        const p = photoPicker(v, f.cover, f.albums && { options: f.albums, start: value.albums });
+        const p = photoPicker(v, f.cover, f.albums && { options: f.albums, start: value.albums, added: value.added });
         get[f.key] = p.get;
-        if (f.albums) get.albums = p.tags;
+        if (f.albums) { get.albums = p.tags; get.added = p.times; }
         return h("fieldset", h("legend", f.label), f.help && h("p.help", f.help), p.el);
       }
       const attrs = { id, name: f.key, required: f.required };

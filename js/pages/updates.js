@@ -90,33 +90,37 @@
   medium.addEventListener("change", () => location.hash === "#updates" && Hub.refresh());
   const TALL = () => (medium.matches ? 3 : 3.92), ROOM = () => TALL() * 0.945;
   const width = (l) => d3.sum(l, shape);
+  // How far a row is from filling the page at the standard height. 0 is perfect; past that, edges get trimmed.
+  const off = (w) => Math.abs(Math.log(w / ROOM()));
+  const FILLS = 0.7; // a row this full or fuller gets stretched all the way across
 
-  // Deals photos into n rows of about the same total width, swapping wide and tall ones to even them out
-  function even(list, n) {
-    const out = d3.range(n).map(() => []);
-    [...list].sort((a, b) => shape(b) - shape(a)).forEach((t) => out[d3.minIndex(out, width)].push(t));
-    for (let tries = 0, better = true; better && tries < 40; tries++) {
-      better = false;
-      const hi = out[d3.maxIndex(out, width)], lo = out[d3.minIndex(out, width)], gap = width(hi) - width(lo);
-      for (const a of [...hi]) for (const b of [...lo]) {
-        const move = shape(a) - shape(b);
-        if (!better && move > 0.02 && move < gap - 0.02) { hi.splice(hi.indexOf(a), 1, b); lo.splice(lo.indexOf(b), 1, a); better = true; }
+  // Splits photos into full rows without changing their order. Only the last row may come up short.
+  function pack(list, most = Infinity) {
+    const best = [{ cost: 0, from: 0, rows: 0 }];
+    for (let end = 1; end <= list.length; end++) {
+      best[end] = { cost: Infinity, from: 0, rows: 0 };
+      for (let start = end - 1, w = 0; start >= 0; start--) {
+        w += shape(list[start]);
+        const last = end === list.length, short = w < ROOM() * FILLS;
+        const cost = best[start].cost + (short ? (last ? 0.1 : 9) : off(w) ** 2), n = best[start].rows + 1;
+        if (n <= most && cost < best[end].cost) best[end] = { cost, from: start, rows: n };
       }
     }
-    const at = (t) => list.indexOf(t);
-    return out.map((l) => l.sort((a, b) => at(a) - at(b))).sort((a, b) => at(a[0]) - at(b[0]));
+    const out = [];
+    for (let end = list.length; end > 0; end = best[end].from) out.unshift(list.slice(best[end].from, end));
+    return out;
   }
-  // Fewest rows that fit without trimming the sides much; share is how much of the page width they need
-  function fit(list) {
-    const n = Math.min(list.length, Math.max(1, Math.ceil(width(list) / (ROOM() * 1.13)))), each = width(list) / n, need = (each * 1.1) / ROOM();
-    return { n, share: need >= 0.88 ? 1 : Math.min(need, 0.74), off: Math.abs(Math.log(each / ROOM())) };
-  }
-  // With a long list, start with however many photos fill their rows best
+  // The newest photos that fill one or two rows best. The rest wait behind "See all".
   function starters(list) {
-    if (list.length <= SHOW) return list;
     if (small.matches) return list.slice(0, SHOW);
-    const n = d3.least(d3.range(Math.min(8, list.length), 3, -1), (c) => fit(list.slice(0, c)).off - c * 0.01);
-    return list.slice(0, n);
+    let pick = list, low = Infinity;
+    for (let c = 1; c <= Math.min(12, list.length); c++) {
+      const r = pack(list.slice(0, c), 2);
+      if (r.some((l) => width(l) < ROOM() * FILLS)) continue;
+      const score = d3.max(r, (l) => off(width(l))) - c * 0.02;
+      if (score < low) { low = score; pick = list.slice(0, c); }
+    }
+    return pick;
   }
 
   // For phones: splits photos into rows, keeping their order, so every row is close to the ideal shape
@@ -136,7 +140,7 @@
   }
 
   function section(a, tiles, n) {
-    const pics = tiles.filter((t) => t.src), first = all.has(a.id) ? pics : pics.slice(0, 8); // sizes needed up front
+    const pics = tiles.filter((t) => t.src), first = all.has(a.id) ? pics : pics.slice(0, 12); // sizes needed up front
     const slides = pics.map((t) => ({ src: t.src, id: t.id, title: t.p.text ? t.p.text.slice(0, 140) : from(t.p.by).name, note: [from(t.p.by).name, Hub.date(t.p.date), t.p.place].filter(Boolean).join(", ") }));
     const flip = (id) => Hub.gallery(slides, slides.findIndex((s) => s.id === id));
     const leads = tiles.filter((t) => t.lead);
@@ -144,19 +148,19 @@
       leads.length > 0 && h("div.album-words", leads.map((t) => h("article.tile" + (t.src ? "" : ".note"),
         t.src && leads.length > 1 && h("button.photo.mini-photo", { type: "button", "aria-label": `Open ${from(t.p.by).name}'s photo`, onclick: () => flip(t.id) }, Hub.img(t.src, { alt: "" })),
         h("div.tile-words", talk(t.p))))));
-    const more = pics.length > SHOW && button(all.has(a.id) ? "Show fewer" : `See all ${pics.length}`, null, () => { all.has(a.id) ? all.delete(a.id) : all.add(a.id); Hub.refresh(); }, ".linkish");
+    const more = pics.length > 1 && button(all.has(a.id) ? "Show fewer" : `See all ${pics.length}`, null, () => { all.has(a.id) ? all.delete(a.id) : all.add(a.id); Hub.refresh(); }, ".linkish");
     const draw = () => {
       if (!pics.length) return;
       const shown = all.has(a.id) ? pics : starters(pics), phone = small.matches;
       if (more && !all.has(a.id)) more.hidden = shown.length === pics.length;
-      const { n: count, share } = fit(shown), beside = !phone && share < 1;
+      const only = width(shown) / ROOM(), beside = !phone && only < FILLS, share = beside ? Math.min(only, 0.68) : 1;
       // Too few photos to cross the page at the standard height, so their words sit next to them
       body.classList.toggle("beside", beside);
       wall.style.width = beside ? `${share * 100}%` : "";
       if (beside && !leads.length) body.append(h("div.album-words", [...new Set(shown.map((t) => t.p))].map((p) => h("div.tile-words", p.text && h("p.words", p.text), byline(p)))));
-      wall.replaceChildren(...(phone ? rows(shown, 1.45, 0.7) : even(shown, count)).map((r) => h("div.wall-row" + (phone ? "" : ".set"), { style: phone ? {} : { "aspect-ratio": String(share * TALL()) } },
+      wall.replaceChildren(...(phone ? rows(shown, 1.45, 0.7) : pack(shown)).map((r) => { const part = beside || width(r) >= ROOM() * FILLS ? 1 : width(r) / ROOM(); return h("div.wall-row" + (phone ? "" : ".set"), { style: phone ? {} : { width: `${part * 100}%`, "aspect-ratio": String(share * part * TALL()) } },
         r.map((t) => h("button.photo", { type: "button", "aria-label": `Open ${from(t.p.by).name}'s photo`, style: { flex: `${shape(t) * 100} 1 0`, ...(phone && { "aspect-ratio": String(shape(t)) }) }, onclick: () => flip(t.id) },
-          Hub.img(t.src, { alt: `${from(t.p.by).name}'s photo` }))))));
+          Hub.img(t.src, { alt: `${from(t.p.by).name}'s photo` })))); }));
     };
     if (first.every((t) => shapes.has(t.src))) draw();
     else { wall.style.minHeight = "40vh"; Promise.all(first.map((t) => measure(t.src))).then(() => { wall.style.minHeight = ""; draw(); }); }
@@ -187,6 +191,9 @@
   function sections(list) {
     const told = new Set(), tiles = new Map(ALBUMS.map((a) => [a.id, []]));
     const byAlbum = ALBUMS.map((a) => [a, list.flatMap((p) => ((p.photos || []).length ? p.photos : [null]).map((src, i) => ({ p, src, i, id: p.id + "/" + i })).filter((t) => album(p, t.i) === a.id))]);
+    // Newest upload first. Photos from before upload times were kept go by their post's date.
+    const when = (t) => (t.p.added || [])[t.i] || Math.min(+Hub.day(t.p.date), Date.now());
+    for (const [, l] of byAlbum) l.sort((x, y) => when(y) - when(x));
     for (const [a, l] of byAlbum) for (const t of l) { t.lead = !told.has(t.p.id); told.add(t.p.id); tiles.get(a.id).push(t); }
     return ALBUMS.filter((a) => tiles.get(a.id).length).map((a, n) => section(a, tiles.get(a.id), n));
   }
