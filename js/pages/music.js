@@ -31,7 +31,12 @@
 
   async function token(body) {
     const r = await fetch(ACCOUNTS + "/api/token", { method: "POST", body: new URLSearchParams({ client_id: CONFIG.spotifyClientId, ...body }) });
-    if (r.status === 400 || r.status === 401) { keep(slot(), null); throw new Error("reconnect"); }
+    if (r.status === 400 || r.status === 401) {
+      // Another tab may have just renewed this device's connection; if so, use that one
+      const now = read(slot());
+      if (body.refresh_token && now && now.refresh !== body.refresh_token) return now;
+      keep(slot(), null); throw new Error("reconnect");
+    }
     if (!r.ok) throw new Error("spotify " + r.status);
     const t = await r.json(), old = read(slot()) || {};
     const saved = { access: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000, refresh: t.refresh_token || old.refresh };
@@ -113,6 +118,8 @@
       return update(true);
     }
     const mine = Hub.me() && store.get("listening", Hub.me());
+    // No songs but still a connection here means they disconnected on another device, so stay disconnected
+    if (!mine && read(slot())) { keep(slot(), null); return Hub.refresh(); }
     if (CONFIG.spotifyClientId && read(slot()) && (!mine || !mine.account || Date.now() - mine.checked > 6 * 36e5)) update(false);
   };
 
