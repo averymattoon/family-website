@@ -71,19 +71,60 @@
       } }, box, h("button", { type: "submit" }, "Send"))];
   }
 
-  // One section: photos in uneven columns with room around them
+  // ---------- Fitting photos into clean rectangles ----------
+  // Each row's photos share one height and fill the width, so the photo's shape has to be known first.
+  const shapes = new Map(); // photo -> width / height
+  const measure = async (src) => {
+    if (shapes.has(src)) return;
+    const pic = new Image();
+    try { pic.src = await store.photoUrl(src); await pic.decode(); shapes.set(src, Math.min(2.4, Math.max(0.55, pic.naturalWidth / pic.naturalHeight))); }
+    catch (e) { shapes.set(src, 1); }
+  };
+  const shape = (t) => shapes.get(t.src) || 1;
+  const small = matchMedia("(max-width: 700px)");
+  small.addEventListener("change", () => location.hash === "#updates" && Hub.refresh());
+
+  // Splits photos into rows, keeping their order, so every row is close to the ideal shape
+  function rows(list, ideal, least) {
+    const best = [{ cost: 0, from: 0 }];
+    for (let end = 1; end <= list.length; end++) {
+      best[end] = { cost: Infinity, from: 0 };
+      for (let start = end - 1, sum = 0; start >= 0; start--) {
+        sum += shape(list[start]);
+        const cost = best[start].cost + Math.log(sum / ideal) ** 2 + (sum < least ? 5 : 0);
+        if (cost < best[end].cost) best[end] = { cost, from: start };
+      }
+    }
+    const out = [];
+    for (let end = list.length; end > 0; end = best[end].from) out.unshift(list.slice(best[end].from, end));
+    return out;
+  }
+
   function section(a, tiles, n) {
-    const shown = all.has(a.id) ? tiles : tiles.slice(0, SHOW);
-    const slides = tiles.filter((t) => t.src).map((t) => ({ src: t.src, id: t.id, title: t.p.text ? t.p.text.slice(0, 140) : from(t.p.by).name, note: [from(t.p.by).name, Hub.date(t.p.date), t.p.place].filter(Boolean).join(", ") }));
-    const count = Math.min(shown.length, 3), cols = d3.range(count).map(() => h("div.wall-col"));
-    // The second row starts in the narrow column, so the columns end up closer in height
-    const spot = (i) => (count < 3 ? i % count : (n % 2 ? [0, 1, 2, 0, 2, 1] : [0, 1, 2, 2, 1, 0])[i % 6]);
-    shown.forEach((t, i) => cols[spot(i)].append(h("article.tile" + (t.src ? "" : ".note"), { style: { order: i } },
-      t.src && h("button.photo", { type: "button", "aria-label": `Open ${from(t.p.by).name}'s photo`, onclick: () => Hub.gallery(slides, slides.findIndex((s) => s.id === t.id)) }, Hub.img(t.src, { alt: `${from(t.p.by).name}'s photo` })),
-      t.lead && h("div.tile-words", talk(t.p)))));
+    const pics = tiles.filter((t) => t.src), shown = all.has(a.id) ? pics : pics.slice(0, SHOW);
+    const slides = pics.map((t) => ({ src: t.src, id: t.id, title: t.p.text ? t.p.text.slice(0, 140) : from(t.p.by).name, note: [from(t.p.by).name, Hub.date(t.p.date), t.p.place].filter(Boolean).join(", ") }));
+    const flip = (id) => Hub.gallery(slides, slides.findIndex((s) => s.id === id));
+    const leads = tiles.filter((t) => t.lead);
+    const wall = h("div.wall"), body = h("div.album-body", wall,
+      leads.length > 0 && h("div.album-words", leads.map((t) => h("article.tile" + (t.src ? "" : ".note"),
+        t.src && leads.length > 1 && h("button.photo.mini-photo", { type: "button", "aria-label": `Open ${from(t.p.by).name}'s photo`, onclick: () => flip(t.id) }, Hub.img(t.src, { alt: "" })),
+        h("div.tile-words", talk(t.p))))));
+    const draw = () => {
+      const total = d3.sum(shown, shape), beside = !small.matches && shown.length > 0 && total < 1.9;
+      // Nothing to say here because the post's words are in another section? Repeat them in short.
+      if (beside && !leads.length) body.append(h("div.album-words", [...new Set(shown.map((t) => t.p))].map((p) => h("div.tile-words", p.text && h("p.words", p.text), byline(p)))));
+      // One or two tall photos can't fill a row without getting huge, so their words sit next to them
+      body.classList.toggle("beside", beside);
+      wall.style.maxWidth = !small.matches && total < 1.9 ? `${Math.round(total * 620)}px` : "";
+      const split = !small.matches && total < 1.9 ? [shown] : rows(shown, small.matches ? 1.45 : n % 2 ? 3.1 : 2.6, small.matches ? 0.7 : 1.9);
+      wall.replaceChildren(...split.filter((r) => r.length).map((r) => h("div.wall-row", r.map((t) => h("button.photo", { type: "button", "aria-label": `Open ${from(t.p.by).name}'s photo`, style: { flex: `${shape(t) * 100} 1 0`, "aspect-ratio": String(shape(t)) }, onclick: () => flip(t.id) },
+        Hub.img(t.src, { alt: `${from(t.p.by).name}'s photo` }))))));
+    };
+    if (shown.every((t) => shapes.has(t.src))) draw();
+    else { wall.style.minHeight = "60vh"; Promise.all(shown.map((t) => measure(t.src))).then(() => { wall.style.minHeight = ""; draw(); }); }
     return h("section.album" + (n % 2 ? ".flip" : ""), { "aria-label": a.name },
-      h("div.album-head", h("h2", a.name), tiles.length > SHOW && button(all.has(a.id) ? "Show fewer" : `See all ${tiles.length}`, null, () => { all.has(a.id) ? all.delete(a.id) : all.add(a.id); Hub.refresh(); }, ".linkish")),
-      h("div.wall.of-" + count, cols));
+      h("div.album-head", h("h2", a.name), pics.length > SHOW && button(all.has(a.id) ? "Show fewer" : `See all ${pics.length}`, null, () => { all.has(a.id) ? all.delete(a.id) : all.add(a.id); Hub.refresh(); }, ".linkish")),
+      body);
   }
 
   // Every photo on one sheet, each with a menu for where it goes
