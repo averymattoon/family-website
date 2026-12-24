@@ -16,7 +16,7 @@ window.CONFIG = {
   supabaseKey: "sb_publishable_tEWLQsE-F1cNAwqvqkd-PQ_YINh2Mqx",
 
   // From the Spotify developer dashboard. This is a public ID, not the client secret.
-  spotifyClientId: "",
+  spotifyClientId: "79795b29a14b4915955f68e0d7daeb77",
 
   // The password vault locks itself after this many minutes without use.
   vaultLockMinutes: 5,
