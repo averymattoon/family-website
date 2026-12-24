@@ -35,27 +35,33 @@
       button("Start fresh instead", null, () => Hub.confirm("Delete the old locked logins and start with an empty page?", "Delete them", async () => { await store.remove("vault", "box", true); forgetKey(); Hub.refresh(); }), ".linkish"));
   }
 
-  // ---------- A little icon for each service ----------
-  // Comes from the service's website, by way of DuckDuckGo's icon lookup, which only sees
-  // the site's name (netflix.com). Until it loads, or if there isn't one, a colored letter.
-  const SITES = { netflix: "netflix.com", hulu: "hulu.com", disney: "disneyplus.com", hbo: "hbomax.com", max: "hbomax.com", peacock: "peacocktv.com", paramount: "paramountplus.com", prime: "primevideo.com", amazon: "amazon.com", apple: "tv.apple.com", espn: "espn.com", youtube: "youtube.com", spotify: "spotify.com", strava: "strava.com", crunchyroll: "crunchyroll.com", starz: "starz.com", showtime: "paramountplus.com", discovery: "discoveryplus.com", britbox: "britbox.com", sling: "sling.com", fubo: "fubo.tv", audible: "audible.com", "new york times": "nytimes.com", nyt: "nytimes.com" };
+  // ---------- An app icon for each service ----------
+  // The icon each company makes for phone home screens, by way of Google's icon lookup, which
+  // only sees the site's name (hulu.com). Until it loads, or if there isn't one, a colored letter.
+  const SITES = { netflix: "netflix.com", hulu: "hulu.com", disney: "disneyplus.com", hbo: "hbomax.com", max: "hbomax.com", peacock: "peacocktv.com", paramount: "paramountplus.com", showtime: "paramountplus.com", prime: "primevideo.com", "apple tv": "tv.apple.com", espn: "espn.com", "youtube tv": "tv.youtube.com", youtube: "youtube.com", spotify: "spotify.com", strava: "strava.com", crunchyroll: "crunchyroll.com", starz: "starz.com", discovery: "discoveryplus.com", britbox: "britbox.com", sling: "sling.com", fubo: "fubo.tv", audible: "audible.com", amazon: "amazon.com", "new york times": "nytimes.com", nyt: "nytimes.com" };
+  // These two only publish tiny ones, so sharp copies live with the site: [file, background, padding]
+  const OWN = { "netflix.com": ["images/apps/netflix.svg", "#000", "16%"], "paramountplus.com": ["images/apps/paramount.svg", "#fff", "12%"] };
   const TILES = ["#1f565c", "#7a4b8c", "#a8532f", "#2b6a9b", "#5a6b2a", "#9b2f57"];
-  const icons = new Map(); // site -> true once it has loaded, false if it can't
+  const icons = new Map(); // site -> its width once loaded, 0 if there isn't one
   const site = (x) => {
-    try { if (x.url) return new URL(/^https?:/i.test(x.url) ? x.url : "https://" + x.url).hostname.replace(/^www\./, ""); } catch (e) { /* not an address */ }
     const n = x.name.toLowerCase(), k = Object.keys(SITES).find((s) => new RegExp(`\\b${s}`).test(n));
-    return k ? SITES[k] : null;
+    if (k) return SITES[k];
+    try { return x.url ? new URL(/^https?:/i.test(x.url) ? x.url : "https://" + x.url).hostname.replace(/^www\./, "") : null; } catch (e) { return null; }
   };
   function badge(x) {
-    const s = site(x), src = s && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(s) ? `https://icons.duckduckgo.com/ip3/${s}.ico` : null;
-    const pic = () => h("span.badge", h("img", { src, alt: "", referrerpolicy: "no-referrer" }));
+    const s = site(x), own = OWN[s];
+    if (own) return h("span.badge", { style: { background: own[1] } }, h("img", { src: own[0], alt: "", style: { padding: own[2], "object-fit": "contain" } }));
+    const src = s && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(s) ? `https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${s}&size=256` : null;
+    // Big ones fill the tile like on a phone. Small ones sit in the middle so they stay sharp.
+    const pic = () => h("span.badge" + (icons.get(s) < 100 ? ".small" : ""), h("img", { src, alt: "", referrerpolicy: "no-referrer" }));
     if (src && icons.get(s)) return pic();
     const letter = h("span.badge.letter", { "aria-hidden": "true", style: { background: TILES[[...x.name].reduce((a, c) => a + c.charCodeAt(0), 0) % TILES.length] } }, (x.name.trim()[0] || "?").toUpperCase());
     if (src && !icons.has(s)) {
       const t = new Image();
       t.referrerPolicy = "no-referrer";
-      t.onload = () => { icons.set(s, t.naturalWidth > 1); if (t.naturalWidth > 1) document.querySelectorAll(`[data-site="${s}"]`).forEach((e) => e.replaceChildren(pic())); };
-      t.onerror = () => icons.set(s, false);
+      // 16 pixels is the plain globe Google sends when it has nothing
+      t.onload = () => { icons.set(s, t.naturalWidth > 16 ? t.naturalWidth : 0); if (icons.get(s)) document.querySelectorAll(`[data-site="${s}"]`).forEach((e) => e.replaceChildren(pic())); };
+      t.onerror = () => icons.set(s, 0);
       t.src = src;
     }
     return h("span", { "data-site": s }, letter);
