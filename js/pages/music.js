@@ -26,7 +26,7 @@
     const verifier = random(), state = random();
     keep("spotify-pending", { verifier, state, me: Hub.me() });
     const challenge = b64(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
-    location.assign(ACCOUNTS + "/authorize?" + new URLSearchParams({ client_id: CONFIG.spotifyClientId, response_type: "code", redirect_uri: home(), scope: SCOPES, state, code_challenge_method: "S256", code_challenge: challenge }));
+    location.assign(ACCOUNTS + "/authorize?" + new URLSearchParams({ client_id: CONFIG.spotifyClientId, response_type: "code", redirect_uri: home(), scope: SCOPES, state, code_challenge_method: "S256", code_challenge: challenge, show_dialog: "true" }));
   }
 
   async function token(body) {
@@ -56,6 +56,14 @@
 
   async function sync() {
     const me = Hub.me(), old = store.get("listening", me) || {};
+    // One Spotify account per person: catches a browser that's signed in as someone else
+    const account = await call("/me");
+    const other = store.list("listening").find((l) => l.id !== me && l.account === account.id);
+    if (other) {
+      keep(slot(), null);
+      if (old.id) await store.remove("listening", me, true);
+      throw Object.assign(new Error("taken"), { who: other.id });
+    }
     const [recent, months, artists, plays] = [await call("/me/top/tracks?time_range=short_term&limit=50"), await call("/me/top/tracks?time_range=medium_term&limit=50"),
       await call("/me/top/artists?time_range=medium_term&limit=50"), await call("/me/player/recently-played?limit=50")];
     // This month's favorites first, then the last six months, then recent plays
@@ -72,18 +80,22 @@
     });
     const genres = {};
     artists.items.forEach((a, i) => (a.genres || []).forEach((g) => (genres[g] = (genres[g] || 0) + 50 - i)));
-    await store.save("listening", { id: me, tracks: [...tracks.values()].slice(0, 120), artists: artists.items.map((a) => a.name),
+    await store.save("listening", { id: me, account: account.id, accountName: account.display_name || account.id, tracks: [...tracks.values()].slice(0, 120), artists: artists.items.map((a) => a.name),
       genres: Object.keys(genres).sort((a, b) => genres[b] - genres[a]).slice(0, 8), clock, lastPlay, checked: Date.now() });
   }
 
-  const explain = (e) => Hub.toast({ reconnect: "Spotify signed you out. Connect again to keep your songs fresh.",
+  const wrongAccount = (id) => Hub.dialog("That's the wrong Spotify account", h("div.stack",
+    h("p", `This browser is signed in to ${person(id).name}'s Spotify, so nothing was added for ${person(Hub.me()).name}.`),
+    h("p", "Sign out at spotify.com, then connect again. Or connect on your own phone or computer."),
+    h("div.actions", Hub.link("https://www.spotify.com/logout/", "Sign out of Spotify", ".btn"))), ".small");
+  const explain = (e) => e.message === "taken" ? wrongAccount(e.who) : Hub.toast({ reconnect: "Spotify signed you out. Connect again to keep your songs fresh.",
     notadded: "Spotify hasn't been told about your account yet. Ask Avery to add your Spotify email." }[e.message] || "Spotify didn't answer. Try again in a few minutes.");
 
   async function update(loud) {
     if (busy) return;
     busy = true;
     try { await sync(); if (loud) Hub.toast("Your songs are in the mix"); }
-    catch (e) { console.warn(e); if (loud || e.message === "reconnect") explain(e); }
+    catch (e) { console.warn(e); if (loud || e.message === "reconnect" || e.message === "taken") explain(e); }
     finally { busy = false; Hub.refresh(); }
   }
 
@@ -101,7 +113,7 @@
       return update(true);
     }
     const mine = Hub.me() && store.get("listening", Hub.me());
-    if (CONFIG.spotifyClientId && read(slot()) && (!mine || Date.now() - mine.checked > 6 * 36e5)) update(false);
+    if (CONFIG.spotifyClientId && read(slot()) && (!mine || !mine.account || Date.now() - mine.checked > 6 * 36e5)) update(false);
   };
 
   // ---------- Blending ----------
@@ -159,6 +171,7 @@
   const askConnect = () => needMe(() => {
     const d = Hub.dialog("Connect your Spotify", h("div.stack",
       h("p", "You'll sign in on Spotify's own page. This site never sees your password."),
+      h("p", "Check that the name on Spotify's page is yours. If it isn't, choose \"Not you?\" there first."),
       h("p", "It reads your top songs, top artists, and recent plays. The family will see songs you've been listening to in the mix, with your name beside them."),
       h("p", "You can disconnect at any time, which removes your songs."),
       h("div.actions", button("Continue to Spotify", null, connect, ".primary"), button("Not now", null, () => d.close()))), ".small");
@@ -172,7 +185,7 @@
     const ready = CONFIG.spotifyClientId && /^https?:$/.test(location.protocol);
     return h("section", h("h2", "Who's in the mix"), h("ul.roster", CONFIG.people.map((p) => {
       const l = store.get("listening", p.id), me = p.id === Hub.me(), linked = me && read(slot());
-      return h("li", who(p.id), h("span.meta", l ? (l.checked ? "Updated " + Hub.date(l.checked) : "Example") : "Not connected yet"),
+      return h("li", who(p.id), h("span.meta", l ? (l.checked ? (l.accountName ? `Spotify: ${l.accountName}, updated ` : "Updated ") + Hub.date(l.checked) : "Example") : "Not connected yet"),
         me && ready && h("span.row", linked ? [button(busy ? "Updating" : "Update now", null, () => update(true), ".linkish"), button("Disconnect", null, disconnect, ".linkish")]
           : [button(l && !l.sample ? "Reconnect on this device" : "Connect my Spotify", null, askConnect), l && !l.sample && button("Remove my songs", null, disconnect, ".linkish")]));
     })),
