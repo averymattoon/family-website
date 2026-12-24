@@ -32,15 +32,101 @@
         store.shared && h("li", button("Sign out", null, auth.signOut, ".linkish")))));
   }
 
-  const heroSrc = () => { const r = store.get("site", "hero"); return (r && r.photos && r.photos[0]) || "images/morning.jpg"; };
+  // ---------- Home page photo: one picture, framed separately for computers and phones ----------
+  const WIDE = 2.1; // width / height of the computer frame
+  const SHAPES = [{ id: 1.5, name: "Wide" }, { id: 1, name: "Square" }, { id: 0.8, name: "Tall" }];
+  const heroRec = () => { const r = store.get("site", "hero"); return r && r.photos && r.photos[0] ? r : null; };
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  // Turns a crop { x, y, zoom } into sizes that hold at any screen width.
+  // x and y are the point of the photo (0 to 1) in the middle of the frame.
+  function place(crop, photo, frame) {
+    const w = crop.zoom * Math.max(1, photo / frame), h = crop.zoom * Math.max(1, frame / photo);
+    const x = clamp(crop.x, 0.5 / w, 1 - 0.5 / w), y = clamp(crop.y, 0.5 / h, 1 - 0.5 / h);
+    return { x, y, w: w * 100 + "%", h: h * 100 + "%", l: (0.5 - x * w) * 100 + "%", t: (0.5 - y * h) * 100 + "%" };
+  }
+
+  function hero(words) {
+    const r = heroRec();
+    if (!r || !r.ratio) return h("section.hero" + (r ? ".own" : ""), Hub.img(r ? r.photos[0] : "images/morning.jpg", { alt: "", loading: "eager" }), words);
+    const a = place(r.wide, r.ratio, WIDE), b = place(r.phone, r.ratio, r.shape);
+    return h("section.hero.framed", { style: { "--wide": WIDE, "--shape": r.shape, "--w": a.w, "--h": a.h, "--l": a.l, "--t": a.t, "--pw": b.w, "--ph": b.h, "--pl": b.l, "--pt": b.t } },
+      h("div.frame", Hub.img(r.photos[0], { alt: "", loading: "eager" })), words);
+  }
+
+  function cropper(label, help, frame, crop, photo, src, extra) {
+    const img = Hub.img(src, { alt: "", loading: "eager", draggable: "false" });
+    const box = h("div.crop", { tabindex: "0", role: "application", "aria-label": `${label}: drag the photo, or use the arrow keys` }, img, extra);
+    const zoom = h("input", { type: "range", min: "1", max: "4", step: "0.01", "aria-label": label + " zoom" });
+    zoom.value = crop.zoom;
+    const draw = () => {
+      const f = frame(), p = place(crop, photo, f);
+      crop.x = p.x; crop.y = p.y;
+      box.style.setProperty("aspect-ratio", f);
+      Object.assign(img.style, { width: p.w, height: p.h, left: p.l, top: p.t });
+    };
+    const nudge = (dx, dy) => { // in fractions of the frame
+      const f = frame();
+      crop.x -= dx / (crop.zoom * Math.max(1, photo / f)); crop.y -= dy / (crop.zoom * Math.max(1, f / photo));
+      draw();
+    };
+    let from = null;
+    box.addEventListener("pointerdown", (e) => { from = [e.clientX, e.clientY]; box.setPointerCapture(e.pointerId); });
+    box.addEventListener("pointermove", (e) => { if (!from) return; const r = box.getBoundingClientRect(); nudge((e.clientX - from[0]) / r.width, (e.clientY - from[1]) / r.height); from = [e.clientX, e.clientY]; });
+    ["pointerup", "pointercancel"].forEach((n) => box.addEventListener(n, () => (from = null)));
+    box.addEventListener("keydown", (e) => { const k = { ArrowLeft: [-0.02, 0], ArrowRight: [0.02, 0], ArrowUp: [0, -0.02], ArrowDown: [0, 0.02] }[e.key]; if (k) { e.preventDefault(); nudge(...k); } });
+    zoom.addEventListener("input", () => { crop.zoom = +zoom.value; draw(); });
+    draw();
+    return { draw, el: h("section.crop-set", h("h3", label), h("p.help", help), box, h("label.zoom-row", "Zoom", zoom)) };
+  }
+
+  function editHero() {
+    const old = heroRec(), body = h("div.stack");
+    let src = old && old.photos[0];
+    const d = Hub.dialog("Home page photo", body, ".wide");
+    const file = h("input", { type: "file", accept: "image/*", onchange: async () => {
+      const f = file.files[0];
+      file.value = "";
+      if (!f) return;
+      try { src = await Hub.shrink(f, 2600); show(false); }
+      catch (e) { Hub.toast(`"${f.name}" couldn't be opened. Try saving it as a JPEG first.`); }
+    } });
+    const pick = () => h("div.actions", h("label.file", icon("upload"), src ? "Choose a different photo" : "Choose a photo", file),
+      old && button("Go back to the mountains", null, () => Hub.confirm("Remove this photo from the home page?", "Remove it", async () => { await store.remove("site", "hero"); d.close(); }), ".linkish"));
+
+    async function show(keep) {
+      if (!src) { body.replaceChildren(h("p", "Pick a family photo for the top of the home page. You'll set how it's cropped next."), pick()); return; }
+      body.replaceChildren(h("p", "Opening the photo"));
+      const probe = new Image();
+      try { probe.src = await store.photoUrl(src); await probe.decode(); }
+      catch (e) { body.replaceChildren(h("p.error", "This photo couldn't be opened. Choose it again."), pick()); return; }
+      const ratio = probe.naturalWidth / probe.naturalHeight, had = keep && old && old.ratio;
+      const wide = had ? { ...old.wide } : { x: 0.5, y: 0.4, zoom: 1 }, phone = had ? { ...old.phone } : { x: 0.5, y: 0.5, zoom: 1 };
+      let shape = had ? old.shape : ratio >= 1.25 ? 1.5 : ratio >= 0.9 ? 1 : 0.8;
+      const me = Hub.me();
+      const a = cropper("On a computer", "Drag the photo to move it. The words show where they'll sit.", () => WIDE, wide, ratio, src,
+        [h("span.ghost.top", me ? `Hi ${person(me).name}, good to see you.` : "Everything we share", h("i", "See what's new")), h("span.ghost.low", CONFIG.siteName)]);
+      const b = cropper("On a phone", "The words sit above and below the photo here, so nothing gets covered.", () => shape, phone, ratio, src);
+      const shapes = h("div");
+      const drawShapes = () => shapes.replaceChildren(Hub.chips(SHAPES, (x) => x === shape, (x) => { shape = x; drawShapes(); b.draw(); }, "Phone photo shape"));
+      drawShapes();
+      b.el.insertBefore(shapes, b.el.querySelector(".crop"));
+      b.el.classList.add("phone");
+      const save = button("Save photo", null, async () => {
+        save.disabled = true;
+        try { await store.save("site", { id: "hero", photos: [src], ratio, wide, phone, shape }); d.close(); Hub.toast("Home page photo saved"); }
+        catch (e) { save.disabled = false; }
+      }, ".primary");
+      body.replaceChildren(pick(), a.el, b.el, h("div.actions", save, button("Cancel", null, () => d.close())));
+    }
+    show(true);
+  }
 
   function home() {
     const me = Hub.me();
     main.replaceChildren(
-      h("section.hero" + (heroSrc().startsWith("images/") ? "" : ".own"), Hub.img(heroSrc(), { alt: "", loading: "eager" }),
-        h("div.hero-top", h("p", me ? `Hi ${person(me).name}, good to see you.` : "Everything we share, in one place."),
+      hero([h("div.hero-top", h("p", me ? `Hi ${person(me).name}, good to see you.` : "Everything we share, in one place."),
           h("a.btn.light", { href: "#" + Hub.pages[0].id }, "See what's new")),
-        h("h1", CONFIG.siteName)),
+        h("h1", CONFIG.siteName)]),
       h("div.wrap", samplesNote()),
       h("section.wrap.index", h("h2", "Where would you like to go?"),
         h("ul", Hub.pages.map((p) => h("li", h("a", { href: "#" + p.id }, h("b", p.title), h("span", p.status ? p.status() : p.help)))))),
@@ -88,8 +174,8 @@
       !store.shared && h("section", h("h3", "Who's here?"), h("div.people", CONFIG.people.map((p) =>
         h("button", { type: "button", "aria-pressed": String(Hub.me() === p.id), onclick: () => { Hub.setMe(p.id); d.close(); render(); } }, p.name)))),
       store.shared && h("section", pwForm),
-      h("section", h("h3", "Home page photo"), h("p", "Pick a wide family photo to fill the top of the home page."),
-        h("div.actions", button("Change photo", null, () => { d.close(); Hub.form({ title: "Home page photo", value: store.get("site", "hero") || { id: "hero" }, fields: [{ key: "photos", label: "Photo", type: "photos", help: "The first photo is used." }], onSave: (v) => store.save("site", v) }); }))),
+      h("section", h("h3", "Home page photo"), h("p", "Choose the photo, and crop it separately for computers and phones."),
+        h("div.actions", button("Change or crop photo", null, () => { d.close(); editHero(); }))),
       h("section", h("h3", "Where things are saved"), h("p", store.shared ? "In the family's private database. Everyone who signs in sees the same thing."
         : store.persistent ? "In this browser, on this device only. Other family members can't see your changes yet."
         : "Nowhere permanent. This browser is blocking storage, so changes vanish when you close the page.")),

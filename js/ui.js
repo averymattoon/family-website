@@ -193,7 +193,7 @@
       h("div.people", CONFIG.people.map((p) => button(p.name, null, () => { Hub.setMe(p.id); d.close(); Hub.refresh(); fn(); })))), ".small");
   };
 
-  Object.assign(Hub, { h, icon, person, names, who, button, chips, toast, dialog, confirm, form, photo, day, date, iso, today, link, download, img, needMe });
+  Object.assign(Hub, { h, icon, person, names, who, button, chips, toast, dialog, confirm, form, photo, day, date, iso, today, link, download, img, shrink, needMe });
 
   /* Add a tab: see js/pages/_template.js */
   Hub.page = (p) => Hub.pages.push(p);

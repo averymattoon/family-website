@@ -133,3 +133,14 @@ dialog { width: min(600px, calc(100vw - 1.5rem)); max-height: calc(100dvh - 2rem
   .hero.own { min-height: 0; background: var(--ink); gap: 1.1rem; } .hero.own::before, .hero.own::after { display: none; } .hero.own p, .hero.own h1 { text-shadow: none; }
   .hero.own > img { position: static; order: 1; width: calc(100% + 2 * var(--edge)); max-width: none; height: auto; max-height: 70vh; margin: 0 calc(-1 * var(--edge)); } .hero.own h1 { order: 2; }
 }
+
+/* A cropped home photo keeps its exact shape at every screen size */
+.frame, .crop { overflow: hidden; } .frame img, .crop img { position: absolute; max-width: none; }
+.hero.framed { min-height: 0; aspect-ratio: var(--wide); } .hero.framed .frame { position: absolute; inset: 0; } .hero.framed .frame img { width: var(--w); height: var(--h); left: var(--l); top: var(--t); }
+@media (max-width: 700px) {
+  .hero.framed { aspect-ratio: auto; background: var(--ink); gap: 1.1rem; } .hero.framed::before, .hero.framed::after { display: none; } .hero.framed p, .hero.framed h1 { text-shadow: none; } .hero.framed h1 { order: 2; }
+  .hero.framed .frame { position: relative; inset: auto; order: 1; width: calc(100% + 2 * var(--edge)); margin: 0 calc(-1 * var(--edge)); aspect-ratio: var(--shape); } .hero.framed .frame img { width: var(--pw); height: var(--ph); left: var(--pl); top: var(--pt); }
+}
+.crop { position: relative; width: 100%; background: var(--mist); cursor: grab; touch-action: none; user-select: none; } .crop:active { cursor: grabbing; } .crop img { pointer-events: none; } .crop-set.phone .crop { max-width: 300px; }
+.zoom-row { display: flex; align-items: center; gap: 1rem; max-width: 420px; } .zoom-row input[type=range] { flex: 1; min-height: 44px; padding: 0; border: 0; accent-color: var(--ink); }
+.ghost { position: absolute; z-index: 1; pointer-events: none; color: #fff; text-shadow: 0 1px 8px rgb(8 24 27 / .9); left: 2.2%; font-size: clamp(.55rem, 1.35vw, .72rem); font-weight: 600; } .ghost.top { top: 4%; display: grid; gap: .4em; justify-items: start; } .ghost i { font-style: normal; background: #fff; color: var(--ink); text-shadow: none; padding: .4em .9em; } .ghost.low { bottom: 4%; font: 500 clamp(1rem, 3vw, 1.9rem)/1 var(--head); }
