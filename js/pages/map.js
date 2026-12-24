@@ -1,7 +1,7 @@
 /* World map. Each record is one trip: a place, who went, when, photos. */
 (function () {
   const { h, icon, button, form, store, person } = Hub;
-  const COL = { all: "#F9E1A8", some: "#BCD8EC" };
+  const COL = { all: "#F2CB74", some: "#97C1E0" };
   const PIN = { all: "#b98211", some: "#2b73a0" }; // deeper, so pins stand out from the countries
   const LABEL = { all: "All of us together", some: "Some of us" };
   const everyone = CONFIG.people.map((p) => p.id);

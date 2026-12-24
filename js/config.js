@@ -6,7 +6,7 @@ window.CONFIG = {
   // "id" is used behind the scenes, so leave it alone. Change "name" freely.
   people: [
     { id: "mom",    name: "Mom",    color: "#CEA2FD", line: "#7a45d6" },
-    { id: "dad",    name: "Dad",    color: "#FFCBE1", line: "#d6478c" },
+    { id: "dad",    name: "Dad",    color: "#FFABCF", line: "#d6478c" },
     { id: "avery",  name: "Avery",  color: "#AECB8F", line: "#2f6420", kid: true },
     { id: "ryland", name: "Ryland", color: "#FF964F", line: "#ef7d1a", kid: true },
   ],
