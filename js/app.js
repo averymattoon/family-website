@@ -37,9 +37,10 @@
   function home() {
     const me = Hub.me();
     main.replaceChildren(
-      h("section.hero", Hub.img(heroSrc(), { alt: "", loading: "eager" }),
-        h("div.wrap", h("h1", CONFIG.siteName), h("p", me ? `Hi ${person(me).name}, good to see you.` : "Everything we share, in one place."),
-          h("a.btn.light", { href: "#" + Hub.pages[0].id }, "See what's new"))),
+      h("section.hero" + (heroSrc().startsWith("images/") ? "" : ".own"), Hub.img(heroSrc(), { alt: "", loading: "eager" }),
+        h("div.hero-top", h("p", me ? `Hi ${person(me).name}, good to see you.` : "Everything we share, in one place."),
+          h("a.btn.light", { href: "#" + Hub.pages[0].id }, "See what's new")),
+        h("h1", CONFIG.siteName)),
       h("div.wrap", samplesNote()),
       h("section.wrap.index", h("h2", "Where would you like to go?"),
         h("ul", Hub.pages.map((p) => h("li", h("a", { href: "#" + p.id }, h("b", p.title), h("span", p.status ? p.status() : p.help)))))),
@@ -67,7 +68,7 @@
     if (same) {
       scrollTo(0, y);
       const f = k && [...document.querySelectorAll("[data-k]")].find((e) => e.dataset.k === k);
-      if (f) f.focus({ preventScroll: true });
+      if (f) { f.focus({ preventScroll: true }); if (f.type === "text" || f.type === "search") f.setSelectionRange(f.value.length, f.value.length); }
     } else if (shown !== null) { scrollTo(0, 0); main.focus({ preventScroll: true }); }
     shown = id;
   }
@@ -133,7 +134,7 @@
       if (store.shared) { setInterval(sync, 45000); document.addEventListener("visibilitychange", sync); }
     }
     shown = null; render();
-    if (Hub.onReady) Hub.onReady();
+    Hub.pages.forEach((p) => p.ready && p.ready());
   }
   boot().catch((e) => {
     console.error(e);

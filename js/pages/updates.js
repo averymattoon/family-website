@@ -3,6 +3,7 @@
   const { h, icon, button, form, store, person, needMe } = Hub;
   const kids = CONFIG.people.filter((p) => p.kid);
   let only = null;
+  const drafts = {}; // half-written comments survive the page redrawing
   const byDate = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.updatedAt - a.updatedAt);
   const posts = () => store.list("posts").sort(byDate);
   const of = (c, p) => store.list(c).filter((x) => x.post === p.id).sort((a, b) => a.updatedAt - b.updatedAt);
@@ -30,7 +31,7 @@
   function card(p) {
     const hearts = of("hearts", p), comments = of("comments", p), photos = p.photos || [];
     const mine = hearts.some((x) => x.by === Hub.me());
-    const box = h("input", { type: "text", "aria-label": "Comment on this update", placeholder: "Write a comment" });
+    const box = h("input", { type: "text", "aria-label": "Comment on this update", placeholder: "Write a comment", "data-k": "say" + p.id, value: drafts[p.id] || "", oninput: () => (drafts[p.id] = box.value) });
     return h("article.post-card",
       photos.length > 0 && h("div.photos" + (photos.length > 1 ? ".many" : ""), photos.map((s, i) => Hub.photo(s, `${person(p.by).name}'s photo ${i + 1}`))),
       byline(p),
@@ -44,7 +45,7 @@
       h("form.say", { onsubmit: (e) => {
         e.preventDefault();
         const text = box.value.trim();
-        if (text) needMe(() => store.save("comments", { post: p.id, by: Hub.me(), text }));
+        if (text) needMe(() => { delete drafts[p.id]; return store.save("comments", { post: p.id, by: Hub.me(), text }).catch(() => { drafts[p.id] = text; box.value = text; }); });
       } }, box, h("button", { type: "submit" }, "Send")));
   }
 

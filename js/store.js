@@ -161,6 +161,12 @@ window.Hub = { pages: [] };
       for (const c of cs || Object.keys(cache)) for (const i of this.list(c)) if (i.sample) await this.remove(c, i.id, true);
       changed();
     },
+    // Runs a helper that lives in Supabase, for jobs that need a private key
+    async helper(name, body) {
+      const { data, error } = await cloud.sb.functions.invoke(name, { body });
+      if (error) throw error;
+      return data;
+    },
     photoUrl: (p) => (p.startsWith("photo:") && backend.photoUrl ? backend.photoUrl(p) : p),
     // The vault is inside the backup too, still encrypted.
     export: () => JSON.stringify({ familySite: 2, saved: new Date().toISOString(),

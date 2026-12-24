@@ -40,7 +40,7 @@ Anyone can open the address, but with sharing on they only see a sign-in page. *
 - Database rules only let the four linked sign-ins read or write anything.
 - Gift purchases are never sent to the person the gift is for.
 - Photos sit in private storage and are shown through links that expire after a day.
-- Passwords are encrypted in the browser before saving (PBKDF2 with SHA-256 and 600,000 rounds, then AES-256-GCM). Supabase only ever holds the scrambled version. A lost family passphrase can't be recovered.
+- Passwords are encrypted in the browser before saving (PBKDF2 with SHA-256 and 600,000 rounds, then AES-256-GCM). Supabase only ever holds the scrambled version. A lost family passphrase can't be recovered. "Keep it open on this device" saves a key in that browser, so the passphrase is only typed once per device.
 - The site loads no outside scripts. Keep it that way: any script on the page could read an unlocked vault.
 
 ## Spotify
@@ -54,9 +54,16 @@ The Music page blends everyone's own listening. Do this after the site has its w
 
 A person's songs update when they visit the site on a device where they've connected. Their Spotify sign-in stays on that device; only their songs go in the family database.
 
-## Still to connect
+## Strava
 
-Automatic Strava syncing. Until then, runs come in through Strava's `activities.csv`.
+New activities show up when anyone opens the site, at most every five minutes. Strava needs a private key, so that part runs as a helper inside Supabase.
+
+1. At strava.com/settings/api, create an app (this needs a Strava subscription). The Authorization Callback Domain is the site's domain only, such as `yourname.github.io`. Raise the athlete limit to 10 there too.
+2. In Supabase, run `supabase/3-strava.sql` in the SQL Editor.
+3. In Edge Functions, choose Deploy a new function, then Via Editor. Name it exactly `strava`, paste in `supabase/functions/strava/index.ts`, and deploy. In its details, turn off JWT verification; the helper checks sign-ins itself.
+4. In Edge Functions, under Secrets, add `STRAVA_CLIENT_ID` and `STRAVA_CLIENT_SECRET`.
+5. Put the client ID, not the secret, in `stravaClientId` in `js/config.js`.
+6. Each person signs in to the family site, opens Running, and presses Connect my Strava.
 
 ## Credits
 

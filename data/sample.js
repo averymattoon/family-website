@@ -3,10 +3,10 @@
 window.SAMPLE = function () {
   const DAY = 864e5, ago = (n) => Hub.iso(new Date(Date.now() - n * DAY)), at = (n) => Date.now() - n * DAY;
   const runs = [], rnd = d3.randomLcg(0.42);
-  [["dad", 4, 9.4, 0.5], ["ryland", 5.2, 8.1, 0.42]].forEach(([p, mi, pc, odds]) => {
+  [["dad", 4, 9.4, 0.5], ["ryland", 5.2, 8.1, 0.42], ["avery", 3.6, 9, 0.3], ["mom", 2.8, 10.6, 0.28]].forEach(([p, mi, pc, odds]) => {
     for (let d = 1; d < 360; d++) if (rnd() < odds) {
       const miles = +(mi * (0.6 + rnd()) * (d % 7 === 0 ? 1.8 : 1)).toFixed(2);
-      runs.push({ id: `s-${p}-${d}`, person: p, date: ago(d), name: "Example run", miles, minutes: miles * (pc + rnd() * 1.4 - 0.7), climb: Math.round(miles * (30 + rnd() * 60)) });
+      runs.push({ id: `s-${p}-${d}`, person: p, date: ago(d), sport: d % 5 ? "run" : "walk", name: "Example", miles, minutes: miles * (pc + rnd() * 1.4 - 0.7), climb: Math.round(miles * (30 + rnd() * 60)) });
     }
   });
   const r = (id, name, cuisine, main, minutes, serves, ingredients, steps, extra) => ({ id, name, cuisine, main, minutes, serves, ingredients, steps, updatedAt: at(6), ...extra });
