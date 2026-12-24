@@ -120,23 +120,25 @@
     // albums: { options, start } adds a "goes under" menu to each photo, kept in step with the list
     const list = [...(start || [])], tags = list.map((s, i) => (albums && albums.start && albums.start[i]) || "");
     const times = list.map((s, i) => (albums && albums.added && albums.added[i]) || 0); // when each photo was uploaded
-    const strip = h("div.strip");
+    const says = list.map((s, i) => (albums && albums.captions && albums.captions[i]) || "");
+    const strip = h("div.strip" + (albums ? ".roomy" : ""));
     const draw = () => strip.replaceChildren(...list.map((src, i) => h("div.thumb",
       img(src, { alt: "Photo " + (i + 1) }),
-      h("button.icon-btn", { type: "button", "aria-label": "Remove photo " + (i + 1), onclick: () => { list.splice(i, 1); tags.splice(i, 1); times.splice(i, 1); draw(); } }, icon("close")),
+      h("button.icon-btn", { type: "button", "aria-label": "Remove photo " + (i + 1), onclick: () => { list.splice(i, 1); tags.splice(i, 1); times.splice(i, 1); says.splice(i, 1); draw(); } }, icon("close")),
+      albums && h("input", { type: "text", maxlength: 120, placeholder: "Caption", "aria-label": `Caption for photo ${i + 1}`, value: says[i], oninput: (e) => (says[i] = e.target.value) }),
       albums && h("select", { "aria-label": `Where photo ${i + 1} goes`, onchange: (e) => (tags[i] = e.target.value) }, albums.options.map((o) => h("option", { value: o.id, selected: o.id === tags[i] }, o.name))),
       cover && (i === 0 ? h("span.cover-tag", icon("star"), "Cover")
-        : h("button.linkish", { type: "button", "aria-label": `Use photo ${i + 1} as the cover`, onclick: () => { list.unshift(...list.splice(i, 1)); tags.unshift(...tags.splice(i, 1)); times.unshift(...times.splice(i, 1)); draw(); } }, "Use as cover")))));
+        : h("button.linkish", { type: "button", "aria-label": `Use photo ${i + 1} as the cover`, onclick: () => { list.unshift(...list.splice(i, 1)); tags.unshift(...tags.splice(i, 1)); times.unshift(...times.splice(i, 1)); says.unshift(...says.splice(i, 1)); draw(); } }, "Use as cover")))));
     const input = h("input", { type: "file", accept: "image/*,.heic,.heif", multiple: true, onchange: async () => {
       const now = Date.now(); // photos chosen together count as one upload and keep their order
       for (const f of [...input.files]) {
-        try { list.push(await shrink(f)); tags.push(""); times.push(now); }
+        try { list.push(await shrink(f)); tags.push(""); times.push(now); says.push(""); }
         catch (e) { toast(`"${f.name}" couldn't be opened. Try saving it as a JPEG first.`); }
       }
       input.value = ""; draw();
     } });
     draw();
-    return { el: h("div", strip, h("label.file", icon("upload"), "Choose photos", input)), get: () => list, tags: () => tags, times: () => times };
+    return { el: h("div", strip, h("label.file", icon("upload"), "Choose photos", input)), get: () => list, tags: () => tags, times: () => times, says: () => says.map((s) => s.trim()) };
   };
 
   /* One form for everything. fields: [{ key, label, type, help, options, required }]
@@ -161,9 +163,9 @@
         return h("fieldset", h("legend", f.label), f.help && h("p.help", f.help), c.el);
       }
       if (f.type === "photos") {
-        const p = photoPicker(v, f.cover, f.albums && { options: f.albums, start: value.albums, added: value.added });
+        const p = photoPicker(v, f.cover, f.albums && { options: f.albums, start: value.albums, added: value.added, captions: f.captionsOf ? f.captionsOf(value) : value.captions });
         get[f.key] = p.get;
-        if (f.albums) { get.albums = p.tags; get.added = p.times; }
+        if (f.albums) { get.albums = p.tags; get.added = p.times; get.captions = p.says; }
         return h("fieldset", h("legend", f.label), f.help && h("p.help", f.help), p.el);
       }
       const attrs = { id, name: f.key, required: f.required };
@@ -198,18 +200,21 @@
 
   const lightbox = (src, alt) => dialog(alt || "Photo", img(src, { alt: alt || "", class: "full" }), ".wide");
   // Flip through photos: arrows, arrow keys, or a swipe. items: [{ src, title, note }]
-  const gallery = (items, at = 0) => {
-    const stage = h("div.stage"), title = h("b"), note = h("span.meta"), count = h("span.meta");
+  // extra(item, redraw, close) may return something to show under each photo
+  const gallery = (items, at = 0, extra) => {
+    const stage = h("div.stage"), title = h("b"), note = h("span.meta"), count = h("span.meta"), under = h("div.gallery-extra");
+    const more = () => extra && under.replaceChildren(...[extra(items[at], more, () => d.close())].flat().filter(Boolean));
     const go = (n) => {
       at = (n + items.length) % items.length;
       const x = items[at];
       stage.replaceChildren(img(x.src, { alt: x.title || "Photo", loading: "eager" }));
       title.textContent = x.title || ""; note.textContent = x.note || ""; count.textContent = `${at + 1} of ${items.length}`;
+      more();
       if (items.length > 1) img(items[(at + 1) % items.length].src, { loading: "eager" }); // have the next one ready
     };
     const arrow = (label, ic, by) => items.length > 1 && h("button.icon-btn", { type: "button", "aria-label": label, onclick: () => go(at + by) }, icon(ic));
-    const d = dialog("Photos", h("div.gallery", { "aria-live": "polite" }, stage, h("div.gallery-bar", arrow("Previous photo", "left", -1), h("div.gallery-words", title, note, count), arrow("Next photo", "right", 1))), ".wide.gallery-dialog");
-    d.addEventListener("keydown", (e) => { if (e.key === "ArrowLeft") go(at - 1); if (e.key === "ArrowRight") go(at + 1); });
+    const d = dialog("Photos", h("div.gallery", { "aria-live": "polite" }, stage, h("div.gallery-bar", arrow("Previous photo", "left", -1), h("div.gallery-words", title, note, count), arrow("Next photo", "right", 1)), extra && under), ".wide.gallery-dialog" + (extra ? ".talky" : ""));
+    d.addEventListener("keydown", (e) => { if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (e.key === "ArrowLeft") go(at - 1); if (e.key === "ArrowRight") go(at + 1); });
     let x0 = null;
     stage.addEventListener("touchstart", (e) => (x0 = e.touches.length === 1 ? e.touches[0].clientX : null), { passive: true });
     stage.addEventListener("touchend", (e) => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 45) go(at + (dx < 0 ? 1 : -1)); x0 = null; });
