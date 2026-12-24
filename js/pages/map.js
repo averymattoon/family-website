@@ -1,20 +1,30 @@
 /* World map. Each record is one trip: a place, who went, when, photos. */
 (function () {
   const { h, icon, button, form, store, person } = Hub;
-  const COL = { all: "#d99a00", some: "#2f7fae" };
+  const COL = { all: "#F9E1A8", some: "#BCD8EC" };
+  const PIN = { all: "#b98211", some: "#2b73a0" }; // deeper, so pins stand out from the countries
   const LABEL = { all: "All of us together", some: "Some of us" };
   const everyone = CONFIG.people.map((p) => p.id);
   const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
   const kind = (t) => (same(t.who, everyone) ? "all" : "some");
   // Gold and blue for the whole family; one person's own color when they're picked
   const paint = (k) => (show && !(show in LABEL) ? person(show).color : COL[k]);
+  const pinPaint = (k) => (show && !(show in LABEL) ? person(show).line : PIN[k]);
 
   // The map file shortens some names; show them in full
   const FULL = { "Dominican Rep.": "Dominican Republic", "Bosnia and Herz.": "Bosnia and Herzegovina", "Central African Rep.": "Central African Republic", "Dem. Rep. Congo": "Democratic Republic of the Congo", "Congo": "Republic of the Congo", "Eq. Guinea": "Equatorial Guinea", "S. Sudan": "South Sudan", "W. Sahara": "Western Sahara", "Solomon Is.": "Solomon Islands", "Marshall Is.": "Marshall Islands", "N. Mariana Is.": "Northern Mariana Islands", "U.S. Virgin Is.": "U.S. Virgin Islands", "British Virgin Is.": "British Virgin Islands", "Cayman Is.": "Cayman Islands", "Cook Is.": "Cook Islands", "Falkland Is.": "Falkland Islands", "Faeroe Is.": "Faroe Islands", "Turks and Caicos Is.": "Turks and Caicos Islands", "St. Vin. and Gren.": "Saint Vincent and the Grenadines", "St. Kitts and Nevis": "Saint Kitts and Nevis", "Antigua and Barb.": "Antigua and Barbuda", "Fr. Polynesia": "French Polynesia", "Wallis and Futuna Is.": "Wallis and Futuna", "Pitcairn Is.": "Pitcairn Islands", "N. Cyprus": "Northern Cyprus", "S. Geo. and the Is.": "South Georgia", "Br. Indian Ocean Ter.": "British Indian Ocean Territory", "Indian Ocean Ter.": "Indian Ocean Territories", "Fr. S. Antarctic Lands": "French Southern Lands", "Heard I. and McDonald Is.": "Heard and McDonald Islands", "Ashmore and Cartier Is.": "Ashmore and Cartier Islands" };
   const full = (n) => FULL[n] || n;
   const shapes = topojson.feature(WORLD, WORLD.objects.countries).features;
   shapes.forEach((f) => (f.properties.name = full(f.properties.name)));
-  const saved = () => store.list("trips").map((t) => (FULL[t.country] ? { ...t, country: full(t.country) } : t)).filter((t) => byName.has(t.country));
+  // Private photos and notes live in their own record ("tripPrivate", same id), which the
+  // database only sends to the people listed in seenBy. It also keeps a copy of the trip,
+  // so nothing is lost if someone else deletes the public half.
+  const saved = () => {
+    const open = store.list("trips"), ids = new Set(open.map((t) => t.id));
+    return [...open.map((t) => { const p = store.get("tripPrivate", t.id); return p ? { ...t, photos: p.photos, notes: p.notes, seenBy: p.seenBy, privacy: "photos" } : t.seenBy ? { ...t, privacy: "trip" } : t; }),
+      ...store.list("tripPrivate").filter((p) => !ids.has(p.id)).map((p) => ({ ...p, privacy: "trip" }))]
+      .map((t) => (FULL[t.country] ? { ...t, country: full(t.country) } : t)).filter((t) => byName.has(t.country));
+  };
   const borders = topojson.mesh(WORLD, WORLD.objects.countries, (a, b) => a !== b);
   const nameOf = (f) => f.properties.name;
   const byName = new Map(shapes.map((f) => [nameOf(f), f]));
@@ -87,6 +97,42 @@
     };
   }
 
+  // ---------- Who can see it ----------
+  function privacyField(value) {
+    const me = Hub.me();
+    if (!store.privacy) return { el: h("p.meta", store.shared ? "Everyone in the family. Private trips need one more setup step from Avery." : "Everyone. Private trips work once the family has sign-ins."), get: () => undefined };
+    let mode = value.privacy || "all", who = new Set(value.seenBy || [me, ...(value.who || [])]);
+    who.add(me);
+    const sel = h("select", { id: "f-privacy", "aria-label": "Who can see this?" }, [["all", "Everyone in the family"], ["photos", "Everyone sees the trip, but photos and notes are private"], ["trip", "The whole trip is private"]].map(([v, n]) => h("option", { value: v }, n)));
+    sel.value = mode;
+    const rest = h("div"), line = h("p.meta", { role: "status" });
+    const tell = () => { const l = everyone.filter((id) => who.has(id)); line.textContent = l.length === 1 ? "Only you will see it." : `Only ${Hub.names(l)} will see ${mode === "trip" ? "this trip" : "the photos and notes"}.`; };
+    const draw = () => {
+      rest.replaceChildren(...(mode === "all" ? [] : [h("p.pick-who", "Who can see " + (mode === "trip" ? "it" : "them") + "?"), h("div.chips", CONFIG.people.map((p) => {
+        const c = h("input", { type: "checkbox", checked: who.has(p.id), disabled: p.id === me, onchange: () => { c.checked ? who.add(p.id) : who.delete(p.id); tell(); } });
+        return h("label.chip.check", c, h("i", { style: { background: p.color } }), p.id === me ? "You" : p.name);
+      })), line]));
+      tell();
+    };
+    sel.addEventListener("change", () => { mode = sel.value; draw(); });
+    draw();
+    return { el: h("div", sel, rest), get: () => ({ mode, seenBy: everyone.filter((id) => who.has(id)) }) };
+  }
+
+  // Whatever the order, private things are never public for a moment and photos are never orphaned
+  async function saveTrip(v, rule) {
+    const { privacy, seenBy, ...t } = v, id = t.id || crypto.randomUUID(), had = store.get("tripPrivate", id);
+    delete t.lonlat; // older trips kept a rough spot here
+    if (!rule) rule = { mode: privacy || "all", seenBy };
+    if (rule.mode === "photos") {
+      const p = await store.save("tripPrivate", { ...t, id, seenBy: rule.seenBy }, true);
+      await store.save("trips", { ...t, id, photos: [], notes: "" }, true);
+      return p;
+    }
+    await store.save("trips", { ...t, id, ...(rule.mode === "trip" && { seenBy: rule.seenBy }) }, true);
+    if (had) await store.remove("tripPrivate", id, true);
+  }
+
   function edit(t, preset) {
     let field;
     const d = form({
@@ -99,21 +145,27 @@
         { key: "date", label: "When", help: "Any way you like, such as June 2019." },
         { key: "notes", label: "What do you remember?", type: "textarea", rows: 3 },
         { key: "photos", label: "Photos", type: "photos" },
+        { key: "rule", label: "Who can see this?", type: "custom", make: privacyField },
       ],
-      onSave: (v) => {
+      onSave: async (v) => {
         if (!v.who.length) return "Tick at least one person.";
-        delete v.lonlat; // older trips kept a rough spot here
+        const { rule, ...trip } = v;
+        await saveTrip(trip, rule);
         picked = v.country; pinned = null;
-        return store.save("trips", v);
+        Hub.refresh();
       },
-      onDelete: t && (() => store.remove("trips", t.id)),
+      onDelete: t && (async () => {
+        if (store.get("tripPrivate", t.id)) await store.remove("tripPrivate", t.id, true);
+        if (store.get("trips", t.id)) await store.remove("trips", t.id, true);
+        Hub.refresh();
+      }),
     });
     field.start(d);
   }
 
   const tripCard = (t) => h("article.trip", { style: { "border-color": paint(kind(t)) } },
     h("h3", t.place || t.country), h("p.meta", [t.place && t.country, t.date].filter(Boolean).join(", ")),
-    h("p", Hub.names(t.who)), t.notes && h("p", t.notes),
+    h("p", Hub.names(t.who)), t.privacy && h("p.private", icon("lock"), `${t.privacy === "photos" ? "Photos and notes: only" : "Only"} ${t.seenBy.length === 1 ? "you" : Hub.names(t.seenBy)}`), t.notes && h("p", t.notes),
     (t.photos || []).length > 0 && h("div.strip", t.photos.map((s, i) => Hub.photo(s, `${t.place || t.country}, photo ${i + 1}`))),
     t.place && t.pin !== false && window.CITIES && !pinOf(t) && h("p.meta", "No pin yet. Edit this trip to place it on the map."),
     button("Edit or add photos", null, () => edit(t), ".linkish"));
@@ -152,16 +204,20 @@
       showTip(e, cover && Hub.img(cover, { alt: "", loading: "eager" }), h("b", ts[0].place || ts[0].country), ts[0].place && h("span.dim", ts[0].country),
         ...ts.slice(0, 4).map((t) => h("span", Hub.names(t.who) + (t.date ? `, ${t.date}` : ""))), ts.length === 1 && ts[0].notes && h("span.dim", ts[0].notes.length > 90 ? ts[0].notes.slice(0, 88) + "..." : ts[0].notes));
     };
+    const clear = () => { if (picked) { picked = pinned = null; Hub.refresh(); } };
     const pick = (name, pin) => {
       picked = name; pinned = pin || null; Hub.refresh();
       if (innerWidth < 1250) document.getElementById("picked").scrollIntoView({ block: "nearest" });
     };
     g.append("g").selectAll("path").data(shapes).join("path").attr("d", path)
-      .attr("class", (f) => "land" + (nameOf(f) === picked ? " picked" : ""))
+      .attr("class", "land")
       .style("fill", (f) => (best.has(nameOf(f)) ? paint(best.get(nameOf(f))) : null))
       .on("pointermove", (e, f) => e.pointerType === "mouse" && say(e, nameOf(f))).on("pointerleave", hide)
-      .on("click", (e, f) => pick(nameOf(f)));
+      .on("click", (e, f) => { e.stopPropagation(); pick(nameOf(f)); });
+    svg.on("click", clear); // the sea, or the space around the globe
     g.append("path").datum(borders).attr("d", path).attr("class", "borders");
+    // Drawn last and in one piece, so it looks the same along coasts and land borders
+    if (picked) g.append("path").datum(byName.get(picked)).attr("d", path).attr("class", "outline");
     // Trips to the same spot share one pin. The biggest group picks its color.
     const spots = d3.groups(list.map((t) => ({ t, at: pinOf(t) })).filter((x) => x.at), (x) => x.at.map((v) => v.toFixed(1)).join()).map(([, l]) => ({ at: l[0].at, trips: l.map((x) => x.t) }));
     const pins = g.append("g").selectAll("g").data(spots).join("g")
@@ -171,7 +227,7 @@
       .on("click", (e, d) => { e.stopPropagation(); pick(d.trips[0].country, d.trips.map((t) => t.id)); })
       .on("keydown", (e, d) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(d.trips[0].country, d.trips.map((t) => t.id)); } });
     pins.append("circle").attr("r", 13).attr("cy", -9).attr("class", "hit"); // easier to tap
-    pins.append("path").attr("d", DROP).style("fill", (d) => (paint(d.trips.some((t) => kind(t) === "all") ? "all" : "some")));
+    pins.append("path").attr("d", DROP).style("fill", (d) => (pinPaint(d.trips.some((t) => kind(t) === "all") ? "all" : "some")));
     pins.append("circle").attr("r", 2.3).attr("cy", -12.6).attr("class", "dot");
     const apply = (t) => {
       view = t; g.attr("transform", t);
@@ -191,7 +247,7 @@
   }
 
   Hub.page({
-    id: "map", title: "Where we've been", nav: "Travel", collections: ["trips"],
+    id: "map", title: "Where we've been", nav: "Travel", collections: ["trips", "tripPrivate"],
     help: "Tap a country or a pin to see its trips and photos, or to add one.",
     status: () => { const n = new Set(saved().map((t) => t.country)).size; return `${n} ${n === 1 ? "country" : "countries"} so far`; },
     action: () => button("Add a trip", null, () => edit(), ".primary"),
@@ -215,7 +271,7 @@
           ...CONFIG.people.map((p) => ({ id: p.id, name: `${p.name} (${count((t) => t.who.includes(p.id))})`, color: p.color }))],
           (x) => x === show, (x) => { show = x; Hub.refresh(); }, "Show trips by"),
         h("div.map-wrap", box, h("aside", { id: "picked", "aria-live": "polite" },
-          picked ? [h("h2", picked), here.length ? here.map(tripCard) : h("p", "No trips here yet."),
+          picked ? [h("div.picked-head", h("h2", picked), h("button.icon-btn", { type: "button", "aria-label": `Close ${picked}`, onclick: () => { picked = pinned = null; Hub.refresh(); } }, icon("close"))), here.length ? here.map(tripCard) : h("p", "No trips here yet."),
             button(`Add a trip to ${picked}`, null, () => edit(null, { country: picked }))]
             : [h("h2", "Pick a country"), h("p", "Its trips and photos show up here.")])),
         h("section", h("h2", "Every country"), trips().length ? h("ul.places", d3.groups(trips(), (t) => t.country).sort((a, b) => d3.ascending(a[0], b[0])).map(([c, ts]) =>
@@ -223,5 +279,10 @@
             h("b", c), h("span.meta", colors(ts).get(c) === "all" ? "All of us" : Hub.names(everyone.filter((id) => ts.some((t) => t.who.includes(id))))))))) : h("p.empty", "No trips to show.")));
       draw(box);
     },
+  });
+  // Clicking any empty part of the page lets go of the country too
+  document.addEventListener("click", (e) => {
+    if (!picked || location.hash !== "#map" || !e.target.isConnected || e.target.closest("button, a, input, select, label, svg, .trip, .photo, header, footer, dialog")) return;
+    picked = pinned = null; Hub.refresh();
   });
 })();

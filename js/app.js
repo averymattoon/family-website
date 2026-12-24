@@ -83,7 +83,7 @@
     const old = heroRec(), body = h("div.stack");
     let src = old && old.photos[0];
     const d = Hub.dialog("Home page photo", body, ".wide");
-    const file = h("input", { type: "file", accept: "image/*", onchange: async () => {
+    const file = h("input", { type: "file", accept: "image/*,.heic,.heif", onchange: async () => {
       const f = file.files[0];
       file.value = "";
       if (!f) return;

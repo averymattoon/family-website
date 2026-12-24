@@ -75,13 +75,30 @@
       button("Keep it", null, () => d.close())), ".small");
   };
 
+  let heic = null; // the converter is big, so it's fetched the first time it's needed
+  const loadHeic = () => (heic = heic || new Promise((ok, no) => {
+    const s = h("script", { src: "vendor/heic-to.js" });
+    s.onload = ok; s.onerror = () => { heic = null; no(new Error("converter")); };
+    document.head.append(s);
+  }));
+
   // Photos are shrunk before saving so phone pictures don't fill up storage.
   const shrink = async (file, max = 1400) => {
-    const url = URL.createObjectURL(file);
+    let url = URL.createObjectURL(file);
     try {
       const img = new Image();
       img.src = url;
-      await img.decode();
+      try { await img.decode(); }
+      catch (e) { // iPhone photos (HEIC) don't open in most browsers, so turn them into JPEGs first
+        if (!/hei[cf]/i.test(file.type + file.name)) throw e;
+        toast("Converting your iPhone photo");
+        await loadHeic();
+        const jpeg = await window.HEIC.to({ blob: file, type: "image/jpeg", quality: 0.92 });
+        URL.revokeObjectURL(url);
+        url = URL.createObjectURL(jpeg);
+        img.src = url;
+        await img.decode();
+      }
       const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
       const c = h("canvas");
       c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
@@ -104,7 +121,7 @@
     const draw = () => strip.replaceChildren(...list.map((src, i) => h("div.thumb",
       img(src, { alt: "Photo " + (i + 1) }),
       h("button.icon-btn", { type: "button", "aria-label": "Remove photo " + (i + 1), onclick: () => { list.splice(i, 1); draw(); } }, icon("close")))));
-    const input = h("input", { type: "file", accept: "image/*", multiple: true, onchange: async () => {
+    const input = h("input", { type: "file", accept: "image/*,.heic,.heif", multiple: true, onchange: async () => {
       for (const f of [...input.files]) {
         try { list.push(await shrink(f)); }
         catch (e) { toast(`"${f.name}" couldn't be opened. Try saving it as a JPEG first.`); }

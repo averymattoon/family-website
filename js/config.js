@@ -2,12 +2,13 @@
 window.CONFIG = {
   siteName: "The Mattoon Family",
 
+  // "color" is for the map and dots. "line" is a deeper shade of it, for charts and pins on white.
   // "id" is used behind the scenes, so leave it alone. Change "name" freely.
   people: [
-    { id: "mom",    name: "Mom",    color: "#9b4dca" },
-    { id: "dad",    name: "Dad",    color: "#1769aa" },
-    { id: "avery",  name: "Avery",  color: "#0d8a5b", kid: true },
-    { id: "ryland", name: "Ryland", color: "#c2410c", kid: true },
+    { id: "mom",    name: "Mom",    color: "#CEA2FD", line: "#7a45d6" },
+    { id: "dad",    name: "Dad",    color: "#FFCBE1", line: "#d6478c" },
+    { id: "avery",  name: "Avery",  color: "#AECB8F", line: "#2f6420", kid: true },
+    { id: "ryland", name: "Ryland", color: "#FF964F", line: "#ef7d1a", kid: true },
   ],
 
   // Shared database. While these are empty, everything saves in this browser only.

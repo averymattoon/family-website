@@ -77,6 +77,8 @@ window.Hub = { pages: [] };
   const changed = () => listeners.forEach((f) => f());
   const fill = (rows) => { cache = {}; rows.forEach((r) => bucket(r.collection).set(r.item.id, r.item)); };
   const snapshot = () => JSON.stringify(Object.keys(cache).sort().map((c) => [c, [...cache[c].values()].sort((a, b) => (a.id < b.id ? -1 : 1))]));
+  // A photo file goes only when nothing else still uses it
+  const unused = (refs) => { const kept = new Set(Object.values(cache).flatMap((b) => [...b.values()].flatMap(filed))); return refs.filter((r) => !kept.has(r)); };
   const filed = (i) => ((i && i.photos) || []).filter((p) => p.startsWith("photo:"));
 
   async function write(fn) {
@@ -114,9 +116,15 @@ window.Hub = { pages: [] };
 
   Hub.store = {
     shared,
+    privacy: false,
     get persistent() { return persistent; },
     async start() {
-      if (shared) { fill(await backend.loadAll()); return; }
+      if (shared) {
+        fill(await backend.loadAll());
+        const r = await cloud.sb.rpc("privacy_ready");
+        this.privacy = r.data === true; // set up by supabase/4-private.sql
+        return;
+      }
       try { fill(await backend.loadAll()); } catch (e) { persistent = false; } // private window: memory only
       await upgrade();
     },
@@ -142,16 +150,18 @@ window.Hub = { pages: [] };
         await backend.put(c, recs);
       });
       recs.forEach((r) => bucket(c).set(r.id, r));
-      if (gone.length) backend.dropPhotos(gone);
+      const drop = unused(gone);
+      if (drop.length) backend.dropPhotos(drop);
       if (!quiet) changed();
       return recs;
     },
     save: async (c, item, quiet) => (await Hub.store.saveMany(c, [item], quiet))[0],
     async remove(c, id, quiet) {
-      const gone = filed(bucket(c).get(id));
+      const held = filed(bucket(c).get(id));
       await write(() => backend.del(c, id));
       bucket(c).delete(id);
-      if (gone.length && backend.dropPhotos) backend.dropPhotos(gone);
+      const drop = unused(held);
+      if (drop.length && backend.dropPhotos) backend.dropPhotos(drop);
       if (!quiet) changed();
     },
     // Adds or removes a one-person mark, such as a heart
@@ -177,7 +187,8 @@ window.Hub = { pages: [] };
       if (!shared) await this.clearSamples(Object.keys(b.data));
       for (const c in b.data) {
         if (c === "purchases" && shared) continue; // only the buyer may record one
-        await this.saveMany(c, b.data[c], true);
+        // An old backup never makes something private visible again
+        await this.saveMany(c, b.data[c].filter((i) => i.seenBy || !(this.get(c, i.id) || {}).seenBy), true);
       }
       changed();
     },

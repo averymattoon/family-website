@@ -67,7 +67,7 @@
     svg.append("g").attr("class", "grid").selectAll("line").data(y.ticks(4)).join("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", y).attr("y2", y);
     svg.append("g").attr("class", "axis").selectAll("text").data(y.ticks(4)).join("text").attr("x", m.l - 8).attr("y", y).attr("dy", ".35em").attr("text-anchor", "end").text((d) => d);
     svg.append("g").attr("class", "axis").selectAll("text").data(data.map((d) => d.w).filter((_, i) => (data.length - 1 - i) % Math.ceil(data.length / (W < 520 ? 3 : 6)) === 0)).join("text").attr("x", x).attr("y", H - 6).attr("text-anchor", "middle").text(d3.timeFormat(days > 100 ? "%b" : "%b %-d"));
-    ps.forEach((p) => svg.append("path").datum(data).attr("fill", "none").attr("stroke", p.color).attr("stroke-width", 2).attr("stroke-linejoin", "round").attr("d", d3.line((d) => x(d.w), (d) => y(d[p.id]))));
+    ps.forEach((p) => svg.append("path").datum(data).attr("fill", "none").attr("stroke", p.line).attr("stroke-width", 2).attr("stroke-linejoin", "round").attr("d", d3.line((d) => x(d.w), (d) => y(d[p.id]))));
     // Names at the line ends, spread out so they never overlap
     const last = data[data.length - 1], ends = ps.map((p) => ({ p, y: y(last[p.id]) })).sort((a, b) => a.y - b.y);
     ends.forEach((e, i) => { if (i) e.y = Math.max(e.y, ends[i - 1].y + 18); });
@@ -75,7 +75,7 @@
     ends.forEach((e) => svg.append("text").attr("class", "end").attr("x", W - m.r + 10).attr("y", e.y).attr("dy", ".35em").text(e.p.name));
     const cross = svg.append("g").style("display", "none");
     const vline = cross.append("line").attr("class", "cross").attr("y1", m.t).attr("y2", H - m.b);
-    const dots = ps.map((p) => cross.append("circle").attr("r", 5).attr("fill", p.color).attr("class", "ring"));
+    const dots = ps.map((p) => cross.append("circle").attr("r", 5).attr("fill", p.line).attr("class", "ring"));
     const tip = h("div.tip");
     svg.on("pointermove", (e) => {
       const mx = d3.pointer(e)[0], d = d3.least(data, (q) => Math.abs(x(q.w) - mx));
@@ -211,7 +211,7 @@
 
         h("section.sheet", h("h2", `${many ? "Together you've" : names + " has"} covered ${f0(total)} miles of the Appalachian Trail`),
           h("p", next ? `${f0(next[0] - total)} miles to go until ${next[1]}.` : `That's the whole trail, with ${f0(total - end)} miles to spare.`),
-          h("div.at", h("div.at-line", ps.filter((p) => s.get(p.id).miles).map((p) => h("i", { style: { width: pct(s.get(p.id).miles * scale), background: p.color } }))),
+          h("div.at", h("div.at-line", ps.filter((p) => s.get(p.id).miles).map((p) => h("i", { style: { width: pct(s.get(p.id).miles * scale), background: p.line } }))),
             TRAIL.map(([mi, n], i) => h("span.stop" + (i === 0 ? ".first" : i === TRAIL.length - 1 ? ".last" : ""), { style: { left: pct(mi) } }, n))),
           h("p.legend", ps.map((p) => h("span.pair", Hub.who(p.id), ` ${f1(s.get(p.id).miles)} miles`)))),
 
