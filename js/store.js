@@ -168,9 +168,9 @@ window.Hub = { pages: [] };
       return data;
     },
     photoUrl: (p) => (p.startsWith("photo:") && backend.photoUrl ? backend.photoUrl(p) : p),
-    // The vault is inside the backup too, still encrypted.
+    // Saved passwords stay out: a backup is a plain file that could end up anywhere.
     export: () => JSON.stringify({ familySite: 2, saved: new Date().toISOString(),
-      data: Object.fromEntries(Object.keys(cache).filter((c) => c !== "meta").map((c) => [c, [...cache[c].values()].filter((i) => !i.sample)])) }),
+      data: Object.fromEntries(Object.keys(cache).filter((c) => c !== "meta" && c !== "logins").map((c) => [c, [...cache[c].values()].filter((i) => !i.sample)])) }),
     async import(text) {
       const b = JSON.parse(text);
       if (!b.familySite || typeof b.data !== "object") throw new Error("Not a backup file");

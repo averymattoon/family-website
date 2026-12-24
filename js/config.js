@@ -20,7 +20,4 @@ window.CONFIG = {
 
   // From strava.com/settings/api. The client secret goes in Supabase, never here.
   stravaClientId: "",
-
-  // The password vault locks itself after this many minutes without use.
-  vaultLockMinutes: 5,
 };

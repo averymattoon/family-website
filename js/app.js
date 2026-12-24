@@ -179,7 +179,7 @@
       h("section", h("h3", "Where things are saved"), h("p", store.shared ? "In the family's private database. Everyone who signs in sees the same thing."
         : store.persistent ? "In this browser, on this device only. Other family members can't see your changes yet."
         : "Nowhere permanent. This browser is blocking storage, so changes vanish when you close the page.")),
-      h("section", h("h3", "Backup"), h("p", store.shared ? "A backup holds everything except the photo files. Passwords stay encrypted inside it." : "A backup holds everything you've added. Passwords stay encrypted inside it."),
+      h("section", h("h3", "Backup"), h("p", store.shared ? "A backup holds everything except the photo files and saved passwords." : "A backup holds everything you've added, except saved passwords."),
         h("div.actions", button("Download a backup", null, () => Hub.download("family-site-backup-" + Hub.today() + ".json", store.export())), h("label.file", "Restore a backup", file))),
       store.shared && h("section", h("div.actions", button("Sign out", null, auth.signOut)))));
   }
