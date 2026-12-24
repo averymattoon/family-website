@@ -117,7 +117,17 @@
   };
 
   // ---------- Blending ----------
-  const people = () => CONFIG.people.filter((p) => { const l = store.get("listening", p.id); return l && l.tracks.length; });
+  const connected = () => CONFIG.people.filter((p) => { const l = store.get("listening", p.id); return l && l.tracks.length; });
+  let chosen = new Set(); // empty means everyone
+  const people = () => { const all = connected(), some = all.filter((p) => chosen.has(p.id)); return some.length ? some : all; };
+  const everyone = () => people().length === connected().length;
+  function choose(id) {
+    if (!id) chosen = new Set();
+    else { chosen.has(id) ? chosen.delete(id) : chosen.add(id); if (everyone()) chosen = new Set(); }
+    Hub.refresh();
+  }
+  const picker = () => h("div", h("h3", { style: { "margin-bottom": ".7rem" } }, "Who's this mix for?"),
+    Hub.chips([{ id: null, name: "Everyone" }, ...connected()], (id) => (id ? !everyone() && chosen.has(id) : everyone()), choose, "Mix for"));
 
   function shared() { // artists that two or more people love
     const m = new Map();
@@ -161,7 +171,7 @@
     const list = mix(), name = heading();
     Hub.toast("Making your playlist");
     try {
-      const p = await call("/me/playlists", { name, public: false, description: `A family mix of ${Hub.names(people().map((x) => x.id))}, ${Hub.date(Hub.today())}.` });
+      const p = await call("/me/playlists", { name, public: false, description: `A mix of ${Hub.names(people().map((x) => x.id))}, ${Hub.date(Hub.today())}.` });
       await call(`/playlists/${p.id}/items`, { uris: list.map((t) => "spotify:track:" + t.id) });
       const d = Hub.dialog("It's in your Spotify", h("div.stack", h("p", `Look for "${name}" in your library.`), h("div.actions", Hub.link(p.external_urls.spotify, "Open the playlist", ".btn"))), ".small");
       return d;
@@ -200,6 +210,7 @@
     render(el) {
       const list = mix(), both = [...shared()].slice(0, 8);
       el.append(...[
+        connected().length > 1 && picker(),
         list.length > 0 && Hub.chips(PARTS, (x) => x === part, (x) => { part = x; Hub.refresh(); }, "Time of day", ".tabs"),
         list.length > 0 && h("section.daylist", h("div.band", Hub.img(`images/${LOOK[part]}.jpg`, { alt: "", loading: "eager" }), h("h2", heading())),
           h("ol", list.map((s) => h("li", s.img ? h("img.art", { src: s.img, alt: "", loading: "lazy" }) : h("span.art", icon("music")),
