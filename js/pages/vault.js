@@ -54,7 +54,7 @@
   }
 
   Hub.page({
-    id: "vault", title: "Family passwords", nav: "Passwords", collections: ["logins"],
+    id: "vault", title: "Family passwords", nav: "Streaming Passwords", collections: ["logins"],
     help: "Shared logins for streaming and subscriptions. Only the four of us can see these.",
     status: () => { const n = logins().length; return n ? `${n} saved ${n === 1 ? "login" : "logins"}` : "Nothing saved yet"; },
     action: () => (oldBox() ? [] : button("Add a login", null, () => edit(), ".primary")),

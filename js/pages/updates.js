@@ -50,7 +50,7 @@
   }
 
   Hub.page({
-    id: "updates", title: "Photos and news", nav: "Photos", collections: ["posts", "hearts", "comments"],
+    id: "updates", title: "Photos and news", nav: "Updates", collections: ["posts", "hearts", "comments"],
     help: `What ${Hub.names(kids.map((k) => k.id))} have been up to lately.`,
     status: () => { const p = posts()[0]; return p ? `Newest from ${person(p.by).name}, ${Hub.date(p.date)}` : "Nothing shared yet"; },
     action: () => button("Share an update", null, () => edit(), ".primary"),

@@ -184,7 +184,7 @@
   }
 
   Hub.page({
-    id: "runs", title: "Family miles", nav: "Running", collections: ["runs"], ready,
+    id: "runs", title: "Family miles", nav: "Strava", collections: ["runs"], ready,
     help: "Who's ahead, and how far you've all gone together.",
     status: () => { const t = d3.sum(all(), (r) => r.miles); return t ? f0(t) + " miles together lately" : "No miles yet"; },
     render(el) {

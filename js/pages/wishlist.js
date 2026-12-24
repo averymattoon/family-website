@@ -19,7 +19,7 @@
   });
 
   Hub.page({
-    id: "wishlist", title: "Wish lists", nav: "Wish lists", collections: ["wishes", "purchases"],
+    id: "wishlist", title: "Wish lists", nav: "Wish Lists", collections: ["wishes", "purchases"],
     help: "Add things any time of year. When you buy something, mark it so nobody doubles up. The person getting it won't see that.",
     status: () => `${store.list("wishes").length} gift ideas`,
     action: () => { const id = open || CONFIG.people[0].id; return button(`Add to ${person(id).name}'s list`, null, () => edit(null, id), ".primary"); },

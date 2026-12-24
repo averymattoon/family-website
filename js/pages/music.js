@@ -203,7 +203,7 @@
   }
 
   Hub.page({
-    id: "music", title: "Family daylist", nav: "Music", collections: ["listening"], ready,
+    id: "music", title: "Family daylist", nav: "Spotify", collections: ["listening"], ready,
     help: "One playlist blended from what everyone's really listening to. It changes with the time of day.",
     status: () => (people().length ? heading() : "Waiting for the first Spotify"),
     action: () => (people().length ? [Hub.me() && read(slot()) && button("Save to my Spotify", null, savePlaylist, ".primary"), button("Shuffle", null, () => { seed++; Hub.refresh(); })].filter(Boolean) : []),
