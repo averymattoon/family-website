@@ -192,7 +192,7 @@
       // Too few photos to cross the page at the standard height, so their words sit next to them
       body.classList.toggle("beside", beside);
       wall.style.width = beside ? `${share * 100}%` : "";
-      wall.replaceChildren(...(phone ? rows(shown, 1.45, 0.7) : pack(shown)).map((r) => { const part = beside || width(r) >= ROOM() * FILLS ? 1 : width(r) / ROOM(); const row = h("div.wall-row" + (phone ? "" : ".set"), { style: phone ? {} : { width: `${part * 100}%`, "aspect-ratio": String(share * part * TALL()) } },
+      wall.replaceChildren(...(phone ? rows(shown, 1.45, 0.7) : pack(shown)).map((r) => { const part = phone || beside || width(r) >= ROOM() * FILLS ? 1 : width(r) / ROOM(); const row = h("div.wall-row" + (phone ? "" : ".set"), { style: phone ? {} : { width: `${part * 100}%`, "aspect-ratio": String(share * part * TALL()) } },
         r.map((t) => h("button.photo", { type: "button", "aria-label": `Open photo: ${cap(t) || "from " + from(t.p.by).name}`, style: { flex: `${shape(t) * 100} 1 0`, ...(phone && { "aspect-ratio": String(shape(t)) }) }, onclick: () => flip(t.id) },
           Hub.img(t.src, { alt: "" }), marks(t))));
         // Captions sit under the row, each lined up with its photo
