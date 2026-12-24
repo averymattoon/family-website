@@ -115,12 +115,15 @@
     return el;
   };
 
-  const photoPicker = (start) => {
+  // cover: true lets people pick the photo that stands for the rest. The cover is simply the first one.
+  const photoPicker = (start, cover) => {
     const list = [...(start || [])];
     const strip = h("div.strip");
     const draw = () => strip.replaceChildren(...list.map((src, i) => h("div.thumb",
       img(src, { alt: "Photo " + (i + 1) }),
-      h("button.icon-btn", { type: "button", "aria-label": "Remove photo " + (i + 1), onclick: () => { list.splice(i, 1); draw(); } }, icon("close")))));
+      h("button.icon-btn", { type: "button", "aria-label": "Remove photo " + (i + 1), onclick: () => { list.splice(i, 1); draw(); } }, icon("close")),
+      cover && list.length > 1 && (i === 0 ? h("span.cover-tag", icon("star"), "Cover")
+        : h("button.linkish", { type: "button", "aria-label": `Use photo ${i + 1} as the cover`, onclick: () => { list.unshift(...list.splice(i, 1)); draw(); } }, "Use as cover")))));
     const input = h("input", { type: "file", accept: "image/*,.heic,.heif", multiple: true, onchange: async () => {
       for (const f of [...input.files]) {
         try { list.push(await shrink(f)); }
@@ -154,7 +157,7 @@
         return h("fieldset", h("legend", f.label), f.help && h("p.help", f.help), c.el);
       }
       if (f.type === "photos") {
-        const p = photoPicker(v);
+        const p = photoPicker(v, f.cover);
         get[f.key] = p.get;
         return h("fieldset", h("legend", f.label), f.help && h("p.help", f.help), p.el);
       }

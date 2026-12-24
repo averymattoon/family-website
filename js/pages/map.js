@@ -144,7 +144,7 @@
         { key: "who", label: "Who went on this trip?", type: "people", help: "Tick everyone who was there together." },
         { key: "date", label: "When", help: "Any way you like, such as June 2019." },
         { key: "notes", label: "What do you remember?", type: "textarea", rows: 3 },
-        { key: "photos", label: "Photos", type: "photos" },
+        { key: "photos", label: "Photos", type: "photos", cover: true, help: "The cover is the one that shows when you point at the pin." },
         { key: "rule", label: "Who can see this?", type: "custom", make: privacyField },
       ],
       onSave: async (v) => {
