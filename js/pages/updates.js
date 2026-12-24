@@ -84,7 +84,42 @@
   const small = matchMedia("(max-width: 700px)");
   small.addEventListener("change", () => location.hash === "#updates" && Hub.refresh());
 
-  // Splits photos into rows, keeping their order, so every row is close to the ideal shape
+  // ---------- One row height for the whole page ----------
+  // TALL: how many times wider than tall a full row is. ROOM: how much of that the photos get, after the gaps.
+  const medium = matchMedia("(max-width: 1000px)");
+  medium.addEventListener("change", () => location.hash === "#updates" && Hub.refresh());
+  const TALL = () => (medium.matches ? 3 : 3.92), ROOM = () => TALL() * 0.945;
+  const width = (l) => d3.sum(l, shape);
+
+  // Deals photos into n rows of about the same total width, swapping wide and tall ones to even them out
+  function even(list, n) {
+    const out = d3.range(n).map(() => []);
+    [...list].sort((a, b) => shape(b) - shape(a)).forEach((t) => out[d3.minIndex(out, width)].push(t));
+    for (let tries = 0, better = true; better && tries < 40; tries++) {
+      better = false;
+      const hi = out[d3.maxIndex(out, width)], lo = out[d3.minIndex(out, width)], gap = width(hi) - width(lo);
+      for (const a of [...hi]) for (const b of [...lo]) {
+        const move = shape(a) - shape(b);
+        if (!better && move > 0.02 && move < gap - 0.02) { hi.splice(hi.indexOf(a), 1, b); lo.splice(lo.indexOf(b), 1, a); better = true; }
+      }
+    }
+    const at = (t) => list.indexOf(t);
+    return out.map((l) => l.sort((a, b) => at(a) - at(b))).sort((a, b) => at(a[0]) - at(b[0]));
+  }
+  // Fewest rows that fit without trimming the sides much; share is how much of the page width they need
+  function fit(list) {
+    const n = Math.min(list.length, Math.max(1, Math.ceil(width(list) / (ROOM() * 1.13)))), each = width(list) / n, need = (each * 1.1) / ROOM();
+    return { n, share: need >= 0.88 ? 1 : Math.min(need, 0.74), off: Math.abs(Math.log(each / ROOM())) };
+  }
+  // With a long list, start with however many photos fill their rows best
+  function starters(list) {
+    if (list.length <= SHOW) return list;
+    if (small.matches) return list.slice(0, SHOW);
+    const n = d3.least(d3.range(Math.min(8, list.length), 3, -1), (c) => fit(list.slice(0, c)).off - c * 0.01);
+    return list.slice(0, n);
+  }
+
+  // For phones: splits photos into rows, keeping their order, so every row is close to the ideal shape
   function rows(list, ideal, least) {
     const best = [{ cost: 0, from: 0 }];
     for (let end = 1; end <= list.length; end++) {
@@ -101,7 +136,7 @@
   }
 
   function section(a, tiles, n) {
-    const pics = tiles.filter((t) => t.src), shown = all.has(a.id) ? pics : pics.slice(0, SHOW);
+    const pics = tiles.filter((t) => t.src), first = all.has(a.id) ? pics : pics.slice(0, 8); // sizes needed up front
     const slides = pics.map((t) => ({ src: t.src, id: t.id, title: t.p.text ? t.p.text.slice(0, 140) : from(t.p.by).name, note: [from(t.p.by).name, Hub.date(t.p.date), t.p.place].filter(Boolean).join(", ") }));
     const flip = (id) => Hub.gallery(slides, slides.findIndex((s) => s.id === id));
     const leads = tiles.filter((t) => t.lead);
@@ -109,21 +144,24 @@
       leads.length > 0 && h("div.album-words", leads.map((t) => h("article.tile" + (t.src ? "" : ".note"),
         t.src && leads.length > 1 && h("button.photo.mini-photo", { type: "button", "aria-label": `Open ${from(t.p.by).name}'s photo`, onclick: () => flip(t.id) }, Hub.img(t.src, { alt: "" })),
         h("div.tile-words", talk(t.p))))));
+    const more = pics.length > SHOW && button(all.has(a.id) ? "Show fewer" : `See all ${pics.length}`, null, () => { all.has(a.id) ? all.delete(a.id) : all.add(a.id); Hub.refresh(); }, ".linkish");
     const draw = () => {
-      const total = d3.sum(shown, shape), beside = !small.matches && shown.length > 0 && total < 1.9;
-      // Nothing to say here because the post's words are in another section? Repeat them in short.
-      if (beside && !leads.length) body.append(h("div.album-words", [...new Set(shown.map((t) => t.p))].map((p) => h("div.tile-words", p.text && h("p.words", p.text), byline(p)))));
-      // One or two tall photos can't fill a row without getting huge, so their words sit next to them
+      if (!pics.length) return;
+      const shown = all.has(a.id) ? pics : starters(pics), phone = small.matches;
+      if (more && !all.has(a.id)) more.hidden = shown.length === pics.length;
+      const { n: count, share } = fit(shown), beside = !phone && share < 1;
+      // Too few photos to cross the page at the standard height, so their words sit next to them
       body.classList.toggle("beside", beside);
-      wall.style.maxWidth = !small.matches && total < 1.9 ? `${Math.round(total * 620)}px` : "";
-      const split = !small.matches && total < 1.9 ? [shown] : rows(shown, small.matches ? 1.45 : n % 2 ? 3.1 : 2.6, small.matches ? 0.7 : 1.9);
-      wall.replaceChildren(...split.filter((r) => r.length).map((r) => h("div.wall-row", r.map((t) => h("button.photo", { type: "button", "aria-label": `Open ${from(t.p.by).name}'s photo`, style: { flex: `${shape(t) * 100} 1 0`, "aspect-ratio": String(shape(t)) }, onclick: () => flip(t.id) },
-        Hub.img(t.src, { alt: `${from(t.p.by).name}'s photo` }))))));
+      wall.style.width = beside ? `${share * 100}%` : "";
+      if (beside && !leads.length) body.append(h("div.album-words", [...new Set(shown.map((t) => t.p))].map((p) => h("div.tile-words", p.text && h("p.words", p.text), byline(p)))));
+      wall.replaceChildren(...(phone ? rows(shown, 1.45, 0.7) : even(shown, count)).map((r) => h("div.wall-row" + (phone ? "" : ".set"), { style: phone ? {} : { "aspect-ratio": String(share * TALL()) } },
+        r.map((t) => h("button.photo", { type: "button", "aria-label": `Open ${from(t.p.by).name}'s photo`, style: { flex: `${shape(t) * 100} 1 0`, ...(phone && { "aspect-ratio": String(shape(t)) }) }, onclick: () => flip(t.id) },
+          Hub.img(t.src, { alt: `${from(t.p.by).name}'s photo` }))))));
     };
-    if (shown.every((t) => shapes.has(t.src))) draw();
-    else { wall.style.minHeight = "60vh"; Promise.all(shown.map((t) => measure(t.src))).then(() => { wall.style.minHeight = ""; draw(); }); }
+    if (first.every((t) => shapes.has(t.src))) draw();
+    else { wall.style.minHeight = "40vh"; Promise.all(first.map((t) => measure(t.src))).then(() => { wall.style.minHeight = ""; draw(); }); }
     return h("section.album" + (n % 2 ? ".flip" : ""), { "aria-label": a.name },
-      h("div.album-head", h("h2", a.name), pics.length > SHOW && button(all.has(a.id) ? "Show fewer" : `See all ${pics.length}`, null, () => { all.has(a.id) ? all.delete(a.id) : all.add(a.id); Hub.refresh(); }, ".linkish")),
+      h("div.album-head", h("h2", a.name), more),
       body);
   }
 
