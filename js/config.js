@@ -20,5 +20,5 @@ window.CONFIG = {
   spotifyClientId: "79795b29a14b4915955f68e0d7daeb77",
 
   // From strava.com/settings/api. The client secret goes in Supabase, never here.
-  stravaClientId: "",
+  stravaClientId: "312200",
 };
