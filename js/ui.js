@@ -192,6 +192,28 @@
   };
 
   const lightbox = (src, alt) => dialog(alt || "Photo", img(src, { alt: alt || "", class: "full" }), ".wide");
+  // Flip through photos: arrows, arrow keys, or a swipe. items: [{ src, title, note }]
+  const gallery = (items, at = 0) => {
+    const stage = h("div.stage"), title = h("b"), note = h("span.meta"), count = h("span.meta");
+    const go = (n) => {
+      at = (n + items.length) % items.length;
+      const x = items[at];
+      stage.replaceChildren(img(x.src, { alt: x.title || "Photo", loading: "eager" }));
+      title.textContent = x.title || ""; note.textContent = x.note || ""; count.textContent = `${at + 1} of ${items.length}`;
+      if (items.length > 1) img(items[(at + 1) % items.length].src, { loading: "eager" }); // have the next one ready
+    };
+    const arrow = (label, ic, by) => items.length > 1 && h("button.icon-btn", { type: "button", "aria-label": label, onclick: () => go(at + by) }, icon(ic));
+    const d = dialog("Photos", h("div.gallery", { "aria-live": "polite" }, stage, h("div.gallery-bar", arrow("Previous photo", "left", -1), h("div.gallery-words", title, note, count), arrow("Next photo", "right", 1))), ".wide.gallery-dialog");
+    d.addEventListener("keydown", (e) => { if (e.key === "ArrowLeft") go(at - 1); if (e.key === "ArrowRight") go(at + 1); });
+    let x0 = null;
+    stage.addEventListener("touchstart", (e) => (x0 = e.touches.length === 1 ? e.touches[0].clientX : null), { passive: true });
+    stage.addEventListener("touchend", (e) => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 45) go(at + (dx < 0 ? 1 : -1)); x0 = null; });
+    go(at);
+    return d;
+  };
+  // Photos the whole family can see, from Updates and Travel. Private ones never count.
+  const familyPhotos = () => [...new Set([...Hub.store.list("posts"), ...Hub.store.list("trips")].filter((r) => !r.seenBy).flatMap((r) => r.photos || []))].sort();
+
   const photo = (src, alt) => h("button.photo", { type: "button", "aria-label": "Open photo: " + alt, onclick: () => lightbox(src, alt) }, img(src, { alt }));
 
   const day = (s) => (/^\d{4}-\d\d-\d\d$/.test(s || "") ? new Date(s + "T12:00") : new Date(s));
@@ -218,7 +240,7 @@
       h("div.people", CONFIG.people.map((p) => button(p.name, null, () => { Hub.setMe(p.id); d.close(); Hub.refresh(); fn(); })))), ".small");
   };
 
-  Object.assign(Hub, { h, icon, person, names, who, button, chips, toast, dialog, confirm, form, photo, day, date, iso, today, link, download, img, shrink, needMe });
+  Object.assign(Hub, { h, icon, person, names, who, button, chips, toast, dialog, confirm, form, photo, day, date, iso, today, link, download, img, shrink, needMe, gallery, familyPhotos });
 
   /* Add a tab: see js/pages/_template.js */
   Hub.page = (p) => Hub.pages.push(p);

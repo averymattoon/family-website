@@ -166,7 +166,7 @@
   const tripCard = (t) => h("article.trip", { style: { "border-color": paint(kind(t)) } },
     h("h3", t.place || t.country), h("p.meta", [t.place && t.country, t.date].filter(Boolean).join(", ")),
     h("p", Hub.names(t.who)), t.privacy && h("p.private", icon("lock"), `${t.privacy === "photos" ? "Photos and notes: only" : "Only"} ${t.seenBy.length === 1 ? "you" : Hub.names(t.seenBy)}`), t.notes && h("p", t.notes),
-    (t.photos || []).length > 0 && h("div.strip", t.photos.map((s, i) => Hub.photo(s, `${t.place || t.country}, photo ${i + 1}`))),
+    (t.photos || []).length > 0 && h("div.strip", t.photos.map((s, i) => h("button.photo", { type: "button", "aria-label": `Open photo ${i + 1} of ${t.place || t.country}`, onclick: () => Hub.gallery(t.photos.map((src) => ({ src, title: t.place || t.country, note: t.date || "" })), i) }, Hub.img(s, { alt: "" })))),
     t.place && t.pin !== false && window.CITIES && !pinOf(t) && h("p.meta", "No pin yet. Edit this trip to place it on the map."),
     button("Edit or add photos", null, () => edit(t), ".linkish"));
 
@@ -246,6 +246,31 @@
       h("button", { type: "button", onclick: () => svg.call(zoom.transform, d3.zoomIdentity) }, "Whole world")));
   }
 
+  // ---------- One person's trips ----------
+  // Shows photos everyone may see. Private ones stay inside the trip itself.
+  const year = (t) => +((String(t.date || "").match(/\b(19|20)\d\d\b/) || [0])[0]);
+  function reel(p) {
+    const open = (t) => (t.privacy ? [] : t.photos || []);
+    const list = trips().filter((t) => open(t).length || t.place || t.date || t.notes)
+      .sort((a, b) => !!open(b).length - !!open(a).length || year(b) - year(a) || b.updatedAt - a.updatedAt);
+    const where = (t) => [t.place && t.country, t.date].filter(Boolean).join(", ");
+    const slides = list.flatMap((t) => open(t).map((src) => ({ src, trip: t.id, title: t.place || t.country, note: [where(t), Hub.names(t.who)].filter(Boolean).join(". ") })));
+    if (!list.length) return h("section.reel", { id: "reel" }, h("h2", `${p.name}'s trips`), h("p.empty", `No trip details for ${p.name} yet. Add a trip with a place or some photos and it shows up here.`));
+    const row = h("ul.reel-row", { tabindex: "0", "aria-label": `${p.name}'s trips` }, list.map((t) => {
+      const n = open(t).length;
+      return h("li", h("button.reel-card", { type: "button", onclick: () => {
+        if (n) return Hub.gallery(slides, slides.findIndex((s) => s.trip === t.id));
+        picked = t.country; pinned = [t.id]; Hub.refresh(); document.getElementById("picked").scrollIntoView({ block: "center" });
+      } },
+        n ? h("span.reel-photo", Hub.img(open(t)[0], { alt: "" }), n > 1 && h("span.reel-count", `${n} photos`)) : h("span.reel-photo.plain", { style: { background: p.color } }, t.country),
+        h("b", t.place || t.country), h("span.meta", where(t) || " "), h("span.meta", t.privacy ? "Private photos, open to see" : t.who.length > 1 ? "With " + Hub.names(t.who.filter((x) => x !== p.id)) : "")));
+    }));
+    const slide = (by) => row.scrollBy({ left: by * row.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    return h("section.reel", { id: "reel" }, h("div.reel-head", h("h2", `${p.name}'s trips`),
+      h("div.row", slides.length > 0 && button("Flip through all photos", null, () => Hub.gallery(slides, 0)),
+        h("button.icon-btn", { type: "button", "aria-label": "Earlier in the row", onclick: () => slide(-1) }, icon("left")), h("button.icon-btn", { type: "button", "aria-label": "Further along the row", onclick: () => slide(1) }, icon("right")))), row);
+  }
+
   Hub.page({
     id: "map", title: "Where we've been", nav: "Travel", collections: ["trips", "tripPrivate"],
     help: "Tap a country or a pin to see its trips and photos, or to add one.",
@@ -263,6 +288,7 @@
       const count = (f) => new Set(all.filter(f).map((t) => t.country)).size;
       // Trips at the pin you tapped come first
       const first = (t) => (pinned && pinned.includes(t.id) ? 0 : 1);
+      const one = show && !(show in LABEL) ? person(show) : null;
       const here = picked && trips().filter((t) => t.country === picked).sort((a, b) => first(a) - first(b));
       if (!window.CITIES && all.some((t) => t.place)) loadTowns().then(() => location.hash === "#map" && !document.querySelector("dialog[open]") && Hub.refresh());
       el.append(
@@ -273,8 +299,10 @@
         h("div.map-wrap", box, h("aside", { id: "picked", "aria-live": "polite" },
           picked ? [h("div.picked-head", h("h2", picked), h("button.icon-btn", { type: "button", "aria-label": `Close ${picked}`, onclick: () => { picked = pinned = null; Hub.refresh(); } }, icon("close"))), here.length ? here.map(tripCard) : h("p", "No trips here yet."),
             button(`Add a trip to ${picked}`, null, () => edit(null, { country: picked }))]
+            : one ? [h("h2", one.name), h("p", `${count((t) => t.who.includes(one.id))} countries. Pick one on the map, or scroll through the trips below.`)]
             : [h("h2", "Pick a country"), h("p", "Its trips and photos show up here.")])),
-        h("section", h("h2", "Every country"), trips().length ? h("ul.places", d3.groups(trips(), (t) => t.country).sort((a, b) => d3.ascending(a[0], b[0])).map(([c, ts]) =>
+        one ? reel(one) : "",
+        h("section", h("h2", one ? `Everywhere ${one.name} has been` : "Every country"), trips().length ? h("ul.places", d3.groups(trips(), (t) => t.country).sort((a, b) => d3.ascending(a[0], b[0])).map(([c, ts]) =>
           h("li", h("button", { type: "button", "data-k": "c" + c, style: { "border-color": paint(colors(ts).get(c)) }, onclick: () => { picked = c; pinned = null; Hub.refresh(); document.getElementById("picked").scrollIntoView({ block: "center" }); } },
             h("b", c), h("span.meta", colors(ts).get(c) === "all" ? "All of us" : Hub.names(everyone.filter((id) => ts.some((t) => t.who.includes(id))))))))) : h("p.empty", "No trips to show.")));
       draw(box);

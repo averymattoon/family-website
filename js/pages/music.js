@@ -2,7 +2,7 @@
 
    Each person connects once on their own device. Their browser then reads their
    top songs and recent plays, and saves a short summary for the family:
-   listening/{person} = { tracks, artists, genres, clock, lastPlay, checked }
+   listening/{person} = { tracks, artists, clock, lastPlay, checked }
    The Spotify sign-in itself stays on that device and is never shared. */
 (function () {
   const { h, icon, button, store, person, who, needMe } = Hub;
@@ -14,7 +14,7 @@
 
   // ---------- Signing in to Spotify ----------
   const ACCOUNTS = "https://accounts.spotify.com", API = "https://api.spotify.com/v1";
-  const SCOPES = "user-top-read user-read-recently-played playlist-modify-private";
+  const SCOPES = "user-top-read user-read-recently-played playlist-modify-private ugc-image-upload";
   const home = () => location.origin + location.pathname.replace(/index\.html$/, "");
   const slot = () => "spotify-" + Hub.me();
   const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
@@ -39,7 +39,7 @@
     }
     if (!r.ok) throw new Error("spotify " + r.status);
     const t = await r.json(), old = read(slot()) || {};
-    const saved = { access: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000, refresh: t.refresh_token || old.refresh };
+    const saved = { access: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000, refresh: t.refresh_token || old.refresh, scope: t.scope || old.scope || "" };
     keep(slot(), saved);
     return saved;
   }
@@ -83,10 +83,7 @@
       const k = partOf(new Date(p.played_at));
       p.track.artists.forEach((a) => { clock[a.name] = clock[a.name] || {}; clock[a.name][k] = (clock[a.name][k] || 0) + 1; });
     });
-    const genres = {};
-    artists.items.forEach((a, i) => (a.genres || []).forEach((g) => (genres[g] = (genres[g] || 0) + 50 - i)));
-    await store.save("listening", { id: me, account: account.id, accountName: account.display_name || account.id, tracks: [...tracks.values()].slice(0, 120), artists: artists.items.map((a) => a.name),
-      genres: Object.keys(genres).sort((a, b) => genres[b] - genres[a]).slice(0, 8), clock, lastPlay, checked: Date.now() });
+    await store.save("listening", { id: me, account: account.id, accountName: account.display_name || account.id, tracks: [...tracks.values()].slice(0, 120), artists: artists.items.map((a) => a.name), clock, lastPlay, checked: Date.now() });
   }
 
   const wrongAccount = (id) => Hub.dialog("That's the wrong Spotify account", h("div.stack",
@@ -142,9 +139,13 @@
     return new Map([...m].filter(([, ids]) => ids.length > 1).sort((a, b) => b[1].length - a[1].length));
   }
 
+  // Same day and time of day gives everyone the same mix and cover. Shuffle moves to another.
+  const turn = () => seed * 7919 + PARTS.findIndex((p) => p.id === part) * 101 + Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5);
+  // A family photo from Updates or Travel; the mountains stand in until there are some
+  const cover = () => { const l = Hub.familyPhotos(); return l.length ? l[Math.floor(d3.randomLcg(((turn() * 31) % 9973) / 9973)() * l.length)] : `images/${LOOK[part]}.jpg`; };
+
   function mix() {
-    // Same day and time of day gives everyone the same mix. Shuffle moves to another.
-    const n = seed * 7919 + PARTS.findIndex((p) => p.id === part) * 101 + Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5);
+    const n = turn();
     const rnd = d3.randomLcg((n % 9973) / 9973), both = shared();
     const piles = people().map((p) => {
       const l = store.get("listening", p.id);
@@ -167,20 +168,44 @@
     return out;
   }
 
-  const heading = () => {
-    const rank = d3.rollup(people().flatMap((p) => (store.get("listening", p.id).genres || []).map((g, i) => [g, 8 - i])), (v) => d3.sum(v, (x) => x[1]), (x) => x[0]);
-    const all = [...rank].sort((a, b) => b[1] - a[1]).map((x) => x[0]).slice(0, 6), k = PARTS.findIndex((p) => p.id === part) + seed - 1;
-    const words = all.length ? [...new Set([all[k % all.length], all[(k + 2) % all.length]])].join(" ") : "family";
-    return `${words} ${new Date().toLocaleDateString("en-US", { weekday: "long" }).toLowerCase()} ${PARTS.find((p) => p.id === part).name.toLowerCase()}`;
-  };
+  // "Mattoon Thursday night"
+  const SAY = { morning: "morning", afternoon: "afternoon", evening: "night", late: "late night" };
+  const heading = () => `${CONFIG.shortName} ${new Date().toLocaleDateString("en-US", { weekday: "long" })} ${SAY[part]}`;
+
+  // Spotify wants a JPEG under 256 KB once it's written out as text
+  async function coverData(src) {
+    const blob = await (await fetch(await store.photoUrl(src))).blob(), pic = await createImageBitmap(blob);
+    const side = Math.min(pic.width, pic.height);
+    for (const [size, q] of [[640, 0.85], [640, 0.7], [500, 0.65], [300, 0.6]]) {
+      const c = h("canvas"); c.width = c.height = size;
+      c.getContext("2d").drawImage(pic, (pic.width - side) / 2, (pic.height - side) / 2, side, side, 0, 0, size, size);
+      const text = c.toDataURL("image/jpeg", q).split(",")[1];
+      if (text.length < 250000) return text;
+    }
+    throw new Error("cover");
+  }
+  async function setCover(id, src) {
+    const body = await coverData(src);
+    for (let tries = 0; ; tries++) {
+      const t = read(slot()), res = await fetch(`${API}/playlists/${id}/images`, { method: "PUT", headers: { Authorization: "Bearer " + t.access, "Content-Type": "image/jpeg" }, body });
+      if (res.ok) return;
+      if (tries === 2) throw new Error("cover " + res.status);
+      await new Promise((ok) => setTimeout(ok, 1500)); // a brand new playlist sometimes needs a moment
+    }
+  }
 
   async function savePlaylist() {
-    const list = mix(), name = heading();
+    const list = mix(), name = heading(), pic = cover();
     Hub.toast("Making your playlist");
     try {
       const p = await call("/me/playlists", { name, public: false, description: `A mix of ${Hub.names(people().map((x) => x.id))}, ${Hub.date(Hub.today())}.` });
       await call(`/playlists/${p.id}/items`, { uris: list.map((t) => "spotify:track:" + t.id) });
-      const d = Hub.dialog("It's in your Spotify", h("div.stack", h("p", `Look for "${name}" in your library.`), h("div.actions", Hub.link(p.external_urls.spotify, "Open the playlist", ".btn"))), ".small");
+      const allowed = /ugc-image-upload/.test(read(slot()).scope || "");
+      let covered = false;
+      if (allowed) try { await setCover(p.id, pic); covered = true; } catch (e) { console.warn(e); }
+      const d = Hub.dialog("It's in your Spotify", h("div.stack", h("p", `Look for "${name}" in your library.`),
+        !allowed ? h("p", "To put the family photo on it too, connect your Spotify once more and allow playlist covers. ", button("Connect again", null, () => { d.close(); askConnect(); }, ".linkish"))
+          : !covered && h("p", "The cover photo didn't go through this time. Spotify will use the album covers instead."), h("div.actions", Hub.link(p.external_urls.spotify, "Open the playlist", ".btn"))), ".small");
       return d;
     } catch (e) { explain(e); }
   }
@@ -190,6 +215,7 @@
       h("p", "You'll sign in on Spotify's own page. This site never sees your password."),
       h("p", "Check that the name on Spotify's page is yours. If it isn't, choose \"Not you?\" there first."),
       h("p", "It reads your top songs, top artists, and recent plays. The family will see songs you've been listening to in the mix, with your name beside them."),
+      h("p", "When you save a mix, it can also put one of the family's photos on that playlist's cover."),
       h("p", "You can disconnect at any time, which removes your songs."),
       h("div.actions", button("Continue to Spotify", null, connect, ".primary"), button("Not now", null, () => d.close()))), ".small");
   });
@@ -219,7 +245,7 @@
       el.append(...[
         connected().length > 1 && picker(),
         list.length > 0 && Hub.chips(PARTS, (x) => x === part, (x) => { part = x; Hub.refresh(); }, "Time of day", ".tabs"),
-        list.length > 0 && h("section.daylist", h("div.band", Hub.img(`images/${LOOK[part]}.jpg`, { alt: "", loading: "eager" }), h("h2", heading())),
+        list.length > 0 && h("section.daylist", h("div.sleeve", Hub.img(cover(), { alt: "", loading: "eager" }), h("div", h("h2", heading()), h("p.meta", `${list.length} songs from ${Hub.names(people().map((p) => p.id))}`))),
           h("ol", list.map((s) => h("li", s.img ? h("img.art", { src: s.img, alt: "", loading: "lazy" }) : h("span.art", icon("music")),
             h("div", h("b", s.title), h("span", s.artists.join(", "))), who(s.by), Hub.link(s.url, "Play on Spotify")))),
           h("p.meta", "Songs and covers come from Spotify.")),

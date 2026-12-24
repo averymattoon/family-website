@@ -1,7 +1,13 @@
-/* Photos and news from the kids. Everyone can comment. */
+/* Photos and news from the family. Everyone can comment. */
 (function () {
   const { h, icon, button, form, store, person, needMe } = Hub;
   const kids = CONFIG.people.filter((p) => p.kid);
+  const folks = CONFIG.people.filter((p) => !p.kid);
+  // Mom and Dad share a tab. A post there can be from one of them or both.
+  const both = { id: "parents", name: folks.map((p) => p.name).join(" + ") };
+  const authors = [...kids, ...folks, both], tabs = [...kids, both];
+  const from = (id) => (id === both.id ? both : person(id));
+  const inTab = (p, tab) => p.by === tab || (tab === both.id && folks.some((f) => f.id === p.by));
   let only = null;
   const drafts = {}; // half-written comments survive the page redrawing
   const byDate = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.updatedAt - a.updatedAt);
@@ -10,10 +16,10 @@
 
   const edit = (post) => form({
     title: post ? "Edit update" : "Share an update",
-    value: post || { by: kids.some((k) => k.id === Hub.me()) ? Hub.me() : kids[0].id, date: Hub.today() },
+    value: post || { by: only === both.id && !folks.some((f) => f.id === Hub.me()) ? both.id : Hub.me() || kids[0].id, date: Hub.today() },
     saveLabel: post ? "Save changes" : "Share",
     fields: [
-      { key: "by", label: "Who is this from?", type: "select", options: kids },
+      { key: "by", label: "Who is this from?", type: "select", options: authors },
       { key: "photos", label: "Photos", type: "photos" },
       { key: "text", label: "What's going on?", type: "textarea" },
       { key: "place", label: "Where" },
@@ -26,14 +32,14 @@
     }),
   });
 
-  const byline = (p) => h("p.meta", h("b", person(p.by).name), ", " + Hub.date(p.date), p.place && ", " + p.place);
+  const byline = (p) => h("p.meta", h("b", from(p.by).name), ", " + Hub.date(p.date), p.place && ", " + p.place);
 
   function card(p) {
     const hearts = of("hearts", p), comments = of("comments", p), photos = p.photos || [];
     const mine = hearts.some((x) => x.by === Hub.me());
     const box = h("input", { type: "text", "aria-label": "Comment on this update", placeholder: "Write a comment", "data-k": "say" + p.id, value: drafts[p.id] || "", oninput: () => (drafts[p.id] = box.value) });
     return h("article.post-card",
-      photos.length > 0 && h("div.photos" + (photos.length > 1 ? ".many" : ""), photos.map((s, i) => Hub.photo(s, `${person(p.by).name}'s photo ${i + 1}`))),
+      photos.length > 0 && h("div.photos" + (photos.length > 1 ? ".many" : ""), photos.map((s, i) => Hub.photo(s, `${from(p.by).name}'s photo ${i + 1}`))),
       byline(p),
       p.text && h("p.words", p.text),
       h("div.row",
@@ -51,8 +57,8 @@
 
   Hub.page({
     id: "updates", title: "Photos and news", nav: "Updates", collections: ["posts", "hearts", "comments"],
-    help: `What ${Hub.names(kids.map((k) => k.id))} have been up to lately.`,
-    status: () => { const p = posts()[0]; return p ? `Newest from ${person(p.by).name}, ${Hub.date(p.date)}` : "Nothing shared yet"; },
+    help: "What everyone has been up to lately.",
+    status: () => { const p = posts()[0]; return p ? `Newest from ${from(p.by).name}, ${Hub.date(p.date)}` : "Nothing shared yet"; },
     action: () => button("Share an update", null, () => edit(), ".primary"),
     home() {
       const l = posts().filter((p) => (p.photos || []).length).slice(0, 3);
@@ -61,9 +67,9 @@
         Hub.img(p.photos[0], { alt: "" }), h("span.words", (p.text || "New photos").slice(0, 110)), byline(p)))));
     },
     render(el) {
-      const list = posts().filter((p) => !only || p.by === only);
+      const list = posts().filter((p) => !only || inTab(p, only));
       el.append(
-        Hub.chips([{ id: null, name: "Everyone" }, ...kids], (id) => id === only, (id) => { only = id; Hub.refresh(); }, "Show updates from", ".tabs"),
+        Hub.chips([{ id: null, name: "Everyone" }, ...tabs], (id) => id === only, (id) => { only = id; Hub.refresh(); }, "Show updates from", ".tabs"),
         list.length ? h("div.feed", list.map(card)) : h("p.empty", "Nothing here yet. Share the first update."));
     },
   });

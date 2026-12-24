@@ -1,6 +1,7 @@
 /* THE FILE TO EDIT FIRST: names, title, and the shared database. */
 window.CONFIG = {
   siteName: "The Mattoon Family",
+  shortName: "Mattoon", // starts the name of each playlist
 
   // "color" is for the map and dots. "line" is a deeper shade of it, for charts and pins on white.
   // "id" is used behind the scenes, so leave it alone. Change "name" freely.

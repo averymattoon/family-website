@@ -44,7 +44,7 @@ window.SAMPLE = function () {
     runs,
     listening: CONFIG.people.map((p) => {
       const mine = SONGS.filter((x) => x.person === p.id);
-      return { id: p.id, artists: mine.map((x) => x.artist), genres: [...new Set(mine.map((x) => x.vibe))], clock: Object.fromEntries(mine.map((x) => [x.artist, { [x.when]: 4 }])),
+      return { id: p.id, artists: mine.map((x) => x.artist), clock: Object.fromEntries(mine.map((x) => [x.artist, { [x.when]: 4 }])),
         tracks: mine.map((x) => ({ id: x.id, title: x.title, artists: [x.artist], url: "https://open.spotify.com/search/" + encodeURIComponent(x.title + " " + x.artist) })) };
     }),
     wishes: [
