@@ -7,6 +7,28 @@
   const ROUNDS = 600000, MIN = 14;
   let key = null, salt = null, items = null, timer = null;
   let shownPw = new Set();
+  let trusted = false, tried = false;
+
+  // "Keep it open on this device": the browser holds on to a key that can't be
+  // copied out of it. The database still only has the scrambled version.
+  const device = async (mode, fn) => {
+    const db = await new Promise((ok, no) => { const q = indexedDB.open("family-key", 1); q.onupgradeneeded = () => q.result.createObjectStore("k"); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+    try { return await new Promise((ok, no) => { const t = db.transaction("k", mode), out = fn(t.objectStore("k")); t.oncomplete = () => ok(out.result); t.onerror = () => no(t.error); }); }
+    finally { db.close(); }
+  };
+  const remember = async () => { try { await device("readwrite", (s) => s.put({ key, salt }, "key")); trusted = true; clearTimeout(timer); } catch (e) { trusted = false; touch(); } };
+  const forget = async () => { trusted = false; try { await device("readwrite", (s) => s.delete("key")); } catch (e) { /* nothing kept */ } };
+  async function reopen() {
+    tried = true;
+    try {
+      const k = await device("readonly", (s) => s.get("key"));
+      if (!k) return;
+      items = await openBox(k.key); key = k.key; salt = k.salt; trusted = true;
+      Hub.refresh();
+    } catch (e) { await forget(); } // the passphrase was changed elsewhere
+  }
+  const signOut = Hub.auth.signOut;
+  Hub.auth.signOut = async () => { await forget(); return signOut(); };
 
   const b64 = (buf) => { let s = ""; new Uint8Array(buf).forEach((x) => (s += String.fromCharCode(x))); return btoa(s); };
   const un64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -31,22 +53,23 @@
     await store.refresh();
     let now;
     try { now = await openBox(key); }
-    catch (e) { lock(); throw new Error("passphrase changed"); }
+    catch (e) { await forget(); lock(); throw new Error("passphrase changed"); }
     await saveBox(fn(now));
   }
-  async function unlock(pass) {
+  async function unlock(pass, stay) {
     const box = store.get("vault", "box");
     const s = un64(box.salt);
     const k = await derive(pass, s, box.rounds);
     items = await openBox(k); key = k; salt = s;
-    touch(); Hub.refresh();
+    if (stay) await remember(); else touch();
+    Hub.refresh();
   }
   function lock() {
     key = salt = items = null; shownPw = new Set(); clearTimeout(timer);
     document.querySelectorAll("dialog.vault-dialog").forEach((d) => d.close());
     if (location.hash === "#vault") Hub.refresh();
   }
-  const touch = () => { if (key) { clearTimeout(timer); timer = setTimeout(lock, CONFIG.vaultLockMinutes * 6e4); } };
+  const touch = () => { if (key && !trusted) { clearTimeout(timer); timer = setTimeout(lock, CONFIG.vaultLockMinutes * 6e4); } };
   ["click", "keydown"].forEach((e) => addEventListener(e, touch));
 
   const sorted = () => [...items].sort((a, b) => a.name.localeCompare(b.name));
@@ -78,6 +101,7 @@
   function passForm({ title, text, label, twice, go }) {
     const a = h("input", { type: "password", id: "pp1", autocomplete: twice ? "new-password" : "current-password", required: true });
     const b = twice && h("input", { type: "password", id: "pp2", autocomplete: "new-password", required: true });
+    const stay = h("input", { type: "checkbox", checked: true });
     const err = h("p.error", { role: "alert" });
     const ok = h("button.primary", { type: "submit" }, label);
     return h("form.gate", { onsubmit: async (e) => {
@@ -85,14 +109,15 @@
       if (twice && a.value.length < MIN) { err.textContent = `Use at least ${MIN} characters. Four or five random words works well.`; return; }
       if (twice && a.value !== b.value) { err.textContent = "Those two don't match."; return; }
       ok.disabled = true;
-      try { await go(a.value); }
+      try { await go(a.value, stay.checked); }
       catch (x) { err.textContent = twice ? "That didn't save. Try again." : "That's not the right passphrase."; }
       ok.disabled = false;
     } }, title && h("h2", title), text, h("div.field", h("label", { for: "pp1" }, "Family passphrase"), a),
-      twice && h("div.field", h("label", { for: "pp2" }, "Type it again"), b), err, ok);
+      twice && h("div.field", h("label", { for: "pp2" }, "Type it again"), b),
+      h("label.stay", stay, h("span", "Keep it open on this device")), err, ok);
   }
   const warning = () => h("p.note", "Write the passphrase down and keep it somewhere safe at home. If it's lost, the saved passwords can't be recovered by anyone.");
-  const setNew = async (pass, list) => { const s = crypto.getRandomValues(new Uint8Array(16)); await saveBox(list, await derive(pass, s, ROUNDS), s); touch(); };
+  const setNew = async (pass, list, stay) => { const s = crypto.getRandomValues(new Uint8Array(16)); await saveBox(list, await derive(pass, s, ROUNDS), s); if (stay) await remember(); else { await forget(); touch(); } Hub.refresh(); };
 
   Hub.page({
     id: "vault", title: "Family passwords", nav: "Passwords", collections: ["vault"],
@@ -103,9 +128,10 @@
       if (!store.get("vault", "box")) {
         el.append(passForm({ title: "Set the family passphrase", twice: true, label: "Create the vault",
           text: h("div.stack", h("p", "Everyone in the family uses the same one. Four or five random words is strong and easy to remember."), warning()),
-          go: async (p) => { await store.refresh(); if (store.get("vault", "box")) return Hub.refresh(); await setNew(p, []); } }));
+          go: async (p, stay) => { await store.refresh(); if (store.get("vault", "box")) return Hub.refresh(); await setNew(p, [], stay); } }));
         return;
       }
+      if (!key && !tried) { reopen().then(() => key || Hub.refresh()); return; }
       if (!key) { el.append(passForm({ title: "Unlock", label: "Unlock", go: unlock })); return; }
       const secret = (x) => {
         const on = shownPw.has(x.id);
@@ -114,13 +140,13 @@
           h("button", { type: "button", "aria-label": `Copy ${x.name} password`, onclick: () => copy(x.pass, "Password") }, icon("copy"), "Copy"));
       };
       el.append(
-        h("div.toolbar", button("Add a login", null, () => edit(), ".primary"), button("Lock now", null, lock),
+        h("div.toolbar", button("Add a login", null, () => edit(), ".primary"), button("Lock now", null, async () => { await forget(); lock(); }),
           button("Change passphrase", null, () => {
-            const d = Hub.dialog("Change the family passphrase", h("div.stack", warning(), passForm({ twice: true, label: "Change passphrase", go: async (p) => {
+            const d = Hub.dialog("Change the family passphrase", h("div.stack", warning(), passForm({ twice: true, label: "Change passphrase", go: async (p, stay) => {
               if (!key) throw new Error("locked");
-              await store.refresh(); await setNew(p, await openBox(key)); d.close(); Hub.toast("Passphrase changed. Tell the family."); } })), ".vault-dialog");
+              await store.refresh(); await setNew(p, await openBox(key), stay); d.close(); Hub.toast("Passphrase changed. Tell the family."); } })), ".vault-dialog");
           }, ".plain")),
-        h("p.meta", `Locks by itself after ${CONFIG.vaultLockMinutes} minutes.`),
+        h("p.meta", trusted ? "Open on this device. Press Lock now on a shared or public computer." : `Locks by itself after ${CONFIG.vaultLockMinutes} minutes.`),
         items.length ? h("div.logins", sorted().map((x) => h("article",
           h("div.row", h("h2", x.name), Hub.link(x.url, "Open website"), button("Edit", null, () => edit(x), ".plain.push")),
           x.user && h("div.login-row", h("span.k", "Username"), h("code", x.user), h("button", { type: "button", "aria-label": `Copy ${x.name} username`, onclick: () => copy(x.user, "Username") }, icon("copy"), "Copy")),
