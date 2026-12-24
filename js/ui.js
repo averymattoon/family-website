@@ -131,6 +131,11 @@
         get[f.key] = () => CONFIG.people.map((p) => p.id).filter((i) => on.has(i));
         return h("fieldset", h("legend", f.label), f.help && h("p.help", f.help), box);
       }
+      if (f.type === "custom") { // { el, get }: draws itself, and get() may return undefined to leave the value out
+        const c = f.make(value);
+        get[f.key] = c.get;
+        return h("fieldset", h("legend", f.label), f.help && h("p.help", f.help), c.el);
+      }
       if (f.type === "photos") {
         const p = photoPicker(v);
         get[f.key] = p.get;

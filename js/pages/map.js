@@ -23,35 +23,99 @@
   const proj = d3.geoNaturalEarth1().fitExtent([[4, 4], [W - 4, H - 4]], { type: "Sphere" });
   const path = d3.geoPath(proj);
 
-  let show = null, picked = null, spot = null, view = d3.zoomIdentity;
+  let show = null, picked = null, pinned = null, view = d3.zoomIdentity;
 
   const trips = () => saved().filter((t) => !show || (show in LABEL ? kind(t) === show : t.who.includes(show)));
 
-  const edit = (t, preset) => form({
-    title: t ? "Edit trip" : "Add a trip", value: t || { who: Hub.me() ? [Hub.me()] : [], ...preset }, saveLabel: "Save trip",
-    fields: [
-      { key: "country", label: "Country", type: "select", options: countries.map((c) => ({ id: c, name: c })) },
-      { key: "place", label: "City or place", help: preset && preset.lonlat ? "The pin goes where you tapped the map." : "" },
-      { key: "who", label: "Who went on this trip?", type: "people", help: "Tick everyone who was there together." },
-      { key: "date", label: "When", help: "Any way you like, such as June 2019." },
-      { key: "notes", label: "What do you remember?", type: "textarea", rows: 3 },
-      { key: "photos", label: "Photos", type: "photos" },
-    ],
-    onSave: (v) => {
-      if (!v.who.length) return "Tick at least one person.";
-      if (!v.country) return "Choose a country.";
-      // A pin only makes sense inside the country it was dropped in
-      if (v.lonlat && !d3.geoContains(byName.get(v.country), v.lonlat)) delete v.lonlat;
-      picked = v.country; spot = null;
-      return store.save("trips", v);
-    },
-    onDelete: t && (() => store.remove("trips", t.id)),
-  });
+  // ---------- Finding a place by name ----------
+  // The list of towns is big, so it only loads when this page needs it.
+  let towns = null;
+  const loadTowns = () => (towns = towns || new Promise((ok) => {
+    const s = h("script", { src: "data/cities.js" });
+    s.onload = () => ok(window.CITIES || {}); s.onerror = () => ok({});
+    document.head.append(s);
+  }).then((c) => (window.CITIES = c)));
+  const plain = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[ðÐ]/g, "d").replace(/[øØ]/g, "o").replace(/ł/g, "l").replace(/['’.]/g, "").replace(/-/g, " ").trim().toLowerCase();
+  const lists = {};
+  const townsIn = (c) => lists[c] || !window.CITIES ? lists[c] || [] : (lists[c] = (CITIES[c] || "").split(";").filter(Boolean).map((r) => { const [name, x, y] = r.split("|"); return { name, key: plain(name), at: [+x, +y] }; }));
+  function find(country, text) {
+    const list = townsIn(country);
+    // "Portland, OR" first, then the parts of "Rome and Florence" or "Rome, Italy"
+    for (const t of [text, ...text.split(/,|&|\/|\band\b|\bnear\b/i)].map(plain).filter((x) => x.length > 1)) {
+      const hit = list.find((c) => c.key === t) || list.find((c) => c.key.startsWith(t + ",")) || (t.length > 3 && list.find((c) => c.key.startsWith(t + " ")));
+      if (hit) return hit;
+    }
+    return null;
+  }
+  // A pin placed on purpose wins; otherwise look the place up. No match means no pin, never a guess.
+  const pinOf = (t) => (t.pin === false ? null : t.pin ? t.pin : t.place ? (find(t.country, t.place) || {}).at : null) || null;
+
+  // ---------- Adding and editing ----------
+  function pinField(value) {
+    const W2 = 520, H2 = 300, note = h("p.pin-note", { role: "status" }), box = h("div.mini"), off = button("Remove the pin", null, () => { pin = null; own = false; gone = true; draw(); }, ".linkish");
+    let country = value.country || countries[0], place = value.place || "", pin = value.pin || null, own = !!value.pin, gone = value.pin === false, name = "", k = 1;
+    const mainland = () => { const f = byName.get(country), g = f.geometry; return g.type === "Polygon" ? f : g.coordinates.map((c) => ({ type: "Feature", geometry: { type: "Polygon", coordinates: c } })).sort((a, b) => d3.geoArea(b) - d3.geoArea(a))[0]; };
+    function draw() {
+      const land = mainland(), c = d3.geoCentroid(land), far = pin && d3.geoDistance(c, pin) > 0;
+      const p = d3.geoAzimuthalEqualArea().rotate([-c[0], -c[1]]).fitExtent([[24, 24], [W2 - 24, H2 - 24]], { type: "FeatureCollection", features: [land, ...(far ? [{ type: "Feature", geometry: { type: "Point", coordinates: pin } }] : [])] });
+      if (k > 1) { const at = p(pin || c); p.scale(p.scale() * k); const q = p(pin || c), t = p.translate(); p.translate([t[0] + W2 / 2 - q[0], t[1] + H2 / 2 - q[1]]); }
+      p.clipExtent([[0, 0], [W2, H2]]);
+      const d = d3.geoPath(p), svg = d3.create("svg").attr("viewBox", `0 0 ${W2} ${H2}`).attr("role", "img").attr("aria-label", `Map of ${country}. Tap to place the pin.`);
+      svg.append("rect").attr("width", W2).attr("height", H2).attr("class", "sea");
+      svg.append("g").selectAll("path").data(shapes).join("path").attr("d", d).attr("class", (f) => "land" + (nameOf(f) === country ? " here" : ""));
+      svg.append("path").datum(borders).attr("d", d).attr("class", "borders");
+      if (pin) svg.append("path").attr("d", DROP).attr("class", "drop").attr("transform", `translate(${p(pin)}) scale(1.5)`);
+      svg.on("click", (e) => { const at = p.invert(d3.pointer(e)); if (at) { pin = at.map((v) => +v.toFixed(3)); own = true; gone = false; draw(); } });
+      box.replaceChildren(svg.node(), h("div.zoom", h("button.icon-btn", { type: "button", "aria-label": "Zoom in", onclick: () => { k = Math.min(32, k * 2); draw(); } }, icon("plus")), h("button.icon-btn", { type: "button", "aria-label": "Zoom out", onclick: () => { k = Math.max(1, k / 2); draw(); } }, icon("minus"))));
+      note.textContent = pin ? (own ? "Pin placed by hand. Tap the map to move it." : `Pin on ${name}. If that's not right, tap the map to move it.`)
+        : place && !gone ? `"${place}" isn't in the list of places. Tap the map to put the pin where it belongs.` : "No pin yet. Type a city above, or tap the map.";
+      off.hidden = !pin;
+    }
+    const look = () => { if (own || gone) return draw(); const hit = place && find(country, place); pin = hit ? hit.at : null; name = hit ? hit.name : ""; draw(); };
+    draw();
+    return {
+      el: h("div", box, note, off),
+      get: () => (own ? pin : gone ? false : null), // a looked-up pin follows the name; only hand-placed or removed ones are stored
+      start(form) {
+        const c = form.querySelector("#f-country"), t = form.querySelector("#f-place"), hints = h("datalist", { id: "towns" });
+        t.setAttribute("list", "towns"); t.after(hints);
+        const suggest = () => { const q = plain(t.value); hints.replaceChildren(...(q.length < 2 ? [] : townsIn(country).filter((x) => x.key.startsWith(q)).slice(0, 8).map((x) => h("option", { value: x.name })))); };
+        c.addEventListener("change", () => { country = c.value; own = false; gone = false; k = 1; suggest(); look(); });
+        t.addEventListener("input", () => { place = t.value.trim(); own = false; gone = false; suggest(); look(); });
+        country = c.value; loadTowns().then(look);
+      },
+    };
+  }
+
+  function edit(t, preset) {
+    let field;
+    const d = form({
+      title: t ? "Edit trip" : "Add a trip", value: t || { who: Hub.me() ? [Hub.me()] : [], ...preset }, saveLabel: "Save trip",
+      fields: [
+        { key: "country", label: "Country", type: "select", options: countries.map((c) => ({ id: c, name: c })) },
+        { key: "place", label: "City or place", help: "Start typing and pick from the list." },
+        { key: "pin", label: "Pin on the map", type: "custom", make: (v) => (field = pinField(v)) },
+        { key: "who", label: "Who went on this trip?", type: "people", help: "Tick everyone who was there together." },
+        { key: "date", label: "When", help: "Any way you like, such as June 2019." },
+        { key: "notes", label: "What do you remember?", type: "textarea", rows: 3 },
+        { key: "photos", label: "Photos", type: "photos" },
+      ],
+      onSave: (v) => {
+        if (!v.who.length) return "Tick at least one person.";
+        delete v.lonlat; // older trips kept a rough spot here
+        picked = v.country; pinned = null;
+        return store.save("trips", v);
+      },
+      onDelete: t && (() => store.remove("trips", t.id)),
+    });
+    field.start(d);
+  }
 
   const tripCard = (t) => h("article.trip", { style: { "border-color": paint(kind(t)) } },
     h("h3", t.place || t.country), h("p.meta", [t.place && t.country, t.date].filter(Boolean).join(", ")),
     h("p", Hub.names(t.who)), t.notes && h("p", t.notes),
     (t.photos || []).length > 0 && h("div.strip", t.photos.map((s, i) => Hub.photo(s, `${t.place || t.country}, photo ${i + 1}`))),
+    t.place && t.pin !== false && window.CITIES && !pinOf(t) && h("p.meta", "No pin yet. Edit this trip to place it on the map."),
     button("Edit or add photos", null, () => edit(t), ".linkish"));
 
   // A country takes the color of its biggest gathering
@@ -61,6 +125,8 @@
     return best;
   }
 
+  const DROP = "M0 0C-1.6-4.2-6.5-7.6-6.5-12.6A6.5 6.5 0 0 1 6.5-12.6C6.5-7.6 1.6-4.2 0 0Z"; // a map pin whose tip is the exact spot
+
   function draw(box) {
     const list = trips();
     const best = colors(list);
@@ -69,33 +135,47 @@
     const g = svg.append("g");
     g.append("path").attr("d", path({ type: "Sphere" })).attr("class", "sea");
     const tip = h("div.tip");
-    const say = (e, name) => {
-      const n = list.filter((t) => t.country === name);
-      const people = everyone.filter((id) => n.some((t) => t.who.includes(id)));
-      tip.replaceChildren(h("b", name), h("span", people.length ? Hub.names(people) : "Nobody yet"));
+    const showTip = (e, ...rows) => {
+      tip.replaceChildren(...rows.filter(Boolean));
       const r = box.getBoundingClientRect();
-      tip.style.left = Math.max(0, Math.min(e.clientX - r.left + 14, r.width - 190)) + "px"; tip.style.top = e.clientY - r.top + 14 + "px";
+      tip.style.left = Math.max(0, Math.min(e.clientX - r.left + 14, r.width - 250)) + "px"; tip.style.top = e.clientY - r.top + 14 + "px";
       tip.classList.add("show");
     };
-    const pick = (e, name) => {
-      spot = proj.invert(view.invert(d3.pointer(e, svg.node())));
-      picked = name; Hub.refresh();
-      if (innerWidth < 900) document.getElementById("picked").scrollIntoView({ block: "nearest" });
+    const hide = () => tip.classList.remove("show");
+    const say = (e, name) => {
+      const n = list.filter((t) => t.country === name), people = everyone.filter((id) => n.some((t) => t.who.includes(id)));
+      showTip(e, h("b", name), h("span", people.length ? Hub.names(people) : "Nobody yet"));
+    };
+    // Everything the pin stands for: the place, then each trip there
+    const sayPin = (e, ts) => {
+      const cover = ts.flatMap((t) => t.photos || [])[0];
+      showTip(e, cover && Hub.img(cover, { alt: "", loading: "eager" }), h("b", ts[0].place || ts[0].country), ts[0].place && h("span.dim", ts[0].country),
+        ...ts.slice(0, 4).map((t) => h("span", Hub.names(t.who) + (t.date ? `, ${t.date}` : ""))), ts.length === 1 && ts[0].notes && h("span.dim", ts[0].notes.length > 90 ? ts[0].notes.slice(0, 88) + "..." : ts[0].notes));
+    };
+    const pick = (name, pin) => {
+      picked = name; pinned = pin || null; Hub.refresh();
+      if (innerWidth < 1250) document.getElementById("picked").scrollIntoView({ block: "nearest" });
     };
     g.append("g").selectAll("path").data(shapes).join("path").attr("d", path)
       .attr("class", (f) => "land" + (nameOf(f) === picked ? " picked" : ""))
       .style("fill", (f) => (best.has(nameOf(f)) ? paint(best.get(nameOf(f))) : null))
-      .on("pointermove", (e, f) => e.pointerType === "mouse" && say(e, nameOf(f))).on("pointerleave", () => tip.classList.remove("show"))
-      .on("click", (e, f) => pick(e, nameOf(f)));
+      .on("pointermove", (e, f) => e.pointerType === "mouse" && say(e, nameOf(f))).on("pointerleave", hide)
+      .on("click", (e, f) => pick(nameOf(f)));
     g.append("path").datum(borders).attr("d", path).attr("class", "borders");
-    const pins = g.append("g").selectAll("circle").data(list.filter((t) => t.lonlat || t.place)).join("circle")
-      .attr("class", "pin").style("fill", (t) => paint(kind(t)))
-      .attr("transform", (t) => `translate(${proj(t.lonlat || d3.geoCentroid(byName.get(t.country)))})`)
-      .on("pointermove", (e, t) => e.pointerType === "mouse" && say(e, t.country)).on("pointerleave", () => tip.classList.remove("show"))
-      .on("click", (e, t) => pick(e, t.country));
+    // Trips to the same spot share one pin. The biggest group picks its color.
+    const spots = d3.groups(list.map((t) => ({ t, at: pinOf(t) })).filter((x) => x.at), (x) => x.at.map((v) => v.toFixed(1)).join()).map(([, l]) => ({ at: l[0].at, trips: l.map((x) => x.t) }));
+    const pins = g.append("g").selectAll("g").data(spots).join("g")
+      .attr("class", (d) => "pin" + (pinned && d.trips.some((t) => pinned.includes(t.id)) ? " on" : "")).attr("tabindex", 0).attr("role", "button")
+      .attr("aria-label", (d) => `${d.trips[0].place || d.trips[0].country}: ${d.trips.map((t) => Hub.names(t.who)).join("; ")}`)
+      .on("pointerenter pointermove", (e, d) => e.pointerType === "mouse" && sayPin(e, d.trips)).on("pointerleave", hide)
+      .on("click", (e, d) => { e.stopPropagation(); pick(d.trips[0].country, d.trips.map((t) => t.id)); })
+      .on("keydown", (e, d) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(d.trips[0].country, d.trips.map((t) => t.id)); } });
+    pins.append("circle").attr("r", 13).attr("cy", -9).attr("class", "hit"); // easier to tap
+    pins.append("path").attr("d", DROP).style("fill", (d) => (paint(d.trips.some((t) => kind(t) === "all") ? "all" : "some")));
+    pins.append("circle").attr("r", 2.3).attr("cy", -12.6).attr("class", "dot");
     const apply = (t) => {
       view = t; g.attr("transform", t);
-      pins.attr("r", 5 / t.k).style("stroke-width", 2 / t.k);
+      pins.attr("transform", (d) => `translate(${proj(d.at)}) scale(${1 / t.k})`);
       svg.style("touch-action", t.k > 1 ? "none" : "pan-y");
     };
     // Scrolling the page past the map shouldn't zoom it; the buttons and pinch do.
@@ -112,7 +192,7 @@
 
   Hub.page({
     id: "map", title: "Where we've been", nav: "Travel", collections: ["trips"],
-    help: "Tap a country to see its trips and photos, or to add one.",
+    help: "Tap a country or a pin to see its trips and photos, or to add one.",
     status: () => { const n = new Set(saved().map((t) => t.country)).size; return `${n} ${n === 1 ? "country" : "countries"} so far`; },
     action: () => button("Add a trip", null, () => edit(), ".primary"),
     home: () => {
@@ -125,7 +205,10 @@
     render(el) {
       const all = saved(), box = h("div.map");
       const count = (f) => new Set(all.filter(f).map((t) => t.country)).size;
-      const here = picked && trips().filter((t) => t.country === picked);
+      // Trips at the pin you tapped come first
+      const first = (t) => (pinned && pinned.includes(t.id) ? 0 : 1);
+      const here = picked && trips().filter((t) => t.country === picked).sort((a, b) => first(a) - first(b));
+      if (!window.CITIES && all.some((t) => t.place)) loadTowns().then(() => location.hash === "#map" && !document.querySelector("dialog[open]") && Hub.refresh());
       el.append(
         Hub.chips([{ id: null, name: `Everything (${count(() => true)})` },
           ...Object.keys(LABEL).map((k) => ({ id: k, name: `${LABEL[k]} (${count((t) => kind(t) === k)})`, color: COL[k] })),
@@ -133,10 +216,10 @@
           (x) => x === show, (x) => { show = x; Hub.refresh(); }, "Show trips by"),
         h("div.map-wrap", box, h("aside", { id: "picked", "aria-live": "polite" },
           picked ? [h("h2", picked), here.length ? here.map(tripCard) : h("p", "No trips here yet."),
-            button(`Add a trip to ${picked}`, null, () => edit(null, { country: picked, lonlat: spot || undefined }))]
+            button(`Add a trip to ${picked}`, null, () => edit(null, { country: picked }))]
             : [h("h2", "Pick a country"), h("p", "Its trips and photos show up here.")])),
         h("section", h("h2", "Every country"), trips().length ? h("ul.places", d3.groups(trips(), (t) => t.country).sort((a, b) => d3.ascending(a[0], b[0])).map(([c, ts]) =>
-          h("li", h("button", { type: "button", "data-k": "c" + c, style: { "border-color": paint(colors(ts).get(c)) }, onclick: () => { picked = c; spot = null; Hub.refresh(); document.getElementById("picked").scrollIntoView({ block: "center" }); } },
+          h("li", h("button", { type: "button", "data-k": "c" + c, style: { "border-color": paint(colors(ts).get(c)) }, onclick: () => { picked = c; pinned = null; Hub.refresh(); document.getElementById("picked").scrollIntoView({ block: "center" }); } },
             h("b", c), h("span.meta", colors(ts).get(c) === "all" ? "All of us" : Hub.names(everyone.filter((id) => ts.some((t) => t.who.includes(id))))))))) : h("p.empty", "No trips to show.")));
       draw(box);
     },
