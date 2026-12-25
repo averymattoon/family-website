@@ -301,7 +301,9 @@
   function signIn() {
     const email = h("input", { type: "email", id: "em", autocomplete: "username", required: true });
     const pass = h("input", { type: "password", id: "pw", autocomplete: "current-password", required: true });
-    const err = h("p.error", { role: "alert" }), ok = h("button.primary", { type: "submit" }, "Sign in");
+    let ended = false;
+    try { ended = !!sessionStorage.getItem("signin-note"); sessionStorage.removeItem("signin-note"); } catch (e) { /* no note */ }
+    const err = h("p.error", { role: "alert" }, ended ? "Your sign-in ran out. Sign in again to keep going." : null), ok = h("button.primary", { type: "submit" }, "Sign in");
     gate(h("form", { onsubmit: async (e) => {
       e.preventDefault(); err.textContent = ""; ok.disabled = true;
       try { await auth.signIn(email.value.trim(), pass.value); await boot(); }

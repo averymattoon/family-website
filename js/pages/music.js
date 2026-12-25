@@ -34,7 +34,7 @@
   async function ask(action, more) {
     let r;
     try { r = await store.helper("spotify", { action, ...more }); }
-    catch (e) { throw new Error("setup"); }
+    catch (e) { throw new Error(e.signin ? "signin" : "setup"); }
     if (r.error) throw Object.assign(new Error(r.error), { who: r.who });
     return r;
   }
@@ -44,6 +44,7 @@
     h("p", "Sign out at spotify.com, then connect again. Or connect on your own phone or computer."),
     h("div.actions", Hub.link("https://www.spotify.com/logout/", "Sign out of Spotify", ".btn"))), ".small");
   const explain = (e) => e.message === "taken" ? wrongAccount(e.who) : Hub.toast({ reconnect: "Spotify needs you to connect again. It asks everyone to about twice a year.", refused: "Spotify didn't finish connecting. Try again.",
+    signin: "Your sign-in to this site ran out. Sign out, sign back in, then try Spotify again.",
     setup: "The Spotify helper didn't answer. Try again, and tell Avery if it keeps happening.",
     notadded: "Spotify hasn't been told about your account yet. Ask Avery to add your Spotify email." }[e.message] || "Spotify didn't answer. Try again in a few minutes.");
 
@@ -73,7 +74,7 @@
     else if (old) {
       // Connections used to live in the browser. Hand this one to the helper, once.
       try { await ask("handoff", { refresh: old.refresh, scope: old.scope, tz: tz() }); keep(slot(), null); await store.refresh(); }
-      catch (e) { console.warn(e); if (!["setup", "busy"].includes(e.message)) { keep(slot(), null); explain(e); Hub.refresh(); } }
+      catch (e) { console.warn(e); if (!["setup", "signin", "busy"].includes(e.message)) { keep(slot(), null); explain(e); Hub.refresh(); } }
       return;
     }
     const live = store.list("listening").filter((l) => l.live);

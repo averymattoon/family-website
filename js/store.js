@@ -173,7 +173,23 @@ window.Hub = { pages: [] };
     },
     // Runs a helper that lives in Supabase, for jobs that need a private key
     async helper(name, body) {
-      const { data, error } = await cloud.sb.functions.invoke(name, { body });
+      const call = () => cloud.sb.functions.invoke(name, { body });
+      let { data, error } = await call();
+      if (error && error.context && error.context.status === 401) {
+        // The helper didn't accept this sign-in. Renew it and try once more.
+        const renewed = await cloud.sb.auth.refreshSession();
+        const no = renewed.error && renewed.error.status;
+        if (no >= 400 && no < 500 && no !== 429) {
+          // It really has ended, so clear it and go back to the sign-in page instead of failing
+          await cloud.sb.auth.signOut({ scope: "local" });
+          try { sessionStorage.setItem("signin-note", "1"); } catch (e) { /* no note */ }
+          location.reload();
+          return new Promise(() => {});
+        }
+        if (renewed.error) throw Object.assign(new Error("signin"), { signin: true });
+        ({ data, error } = await call());
+        if (error && error.context && error.context.status === 401) throw Object.assign(new Error("signin"), { signin: true });
+      }
       if (error) throw error;
       return data;
     },
@@ -208,7 +224,7 @@ window.Hub = { pages: [] };
       return person ? "ready" : "unlinked";
     },
     async signIn(email, password) { const { error } = await cloud.sb.auth.signInWithPassword({ email, password }); if (error) throw error; },
-    async signOut() { await cloud.sb.auth.signOut(); location.reload(); },
+    async signOut() { await cloud.sb.auth.signOut({ scope: "local" }); location.reload(); },
     async setPassword(password) { const { error } = await cloud.sb.auth.updateUser({ password }); if (error) throw error; },
   };
   Hub.me = () => { if (shared) return person; try { return localStorage.getItem("me") || null; } catch (e) { return mem; } };
