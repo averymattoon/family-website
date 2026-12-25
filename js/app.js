@@ -147,7 +147,7 @@
     else {
       const el = h("div.page-body"), act = h("div.page-act");
       if (page.action) act.append(...[page.action()].flat());
-      main.replaceChildren(h("div.wrap", h("header.page-head", h("div", h("h1", page.title), h("p", page.help)), act), samplesNote(page.collections || []), el));
+      main.replaceChildren(h("div.wrap", h("header.page-head", h("div", h("h1", page.title), page.help && h("p", page.help)), act), samplesNote(page.collections || []), el));
       page.render(el);
     }
     document.title = (page ? page.title + " | " : "") + CONFIG.siteName;

@@ -25,7 +25,6 @@
 
   Hub.page({
     id: "addresses", title: "Addresses", collections: ["addresses"],
-    help: "For cards, packages, and showing up at the right house.",
     status: () => { const n = all().length; return n ? `${n} ${n === 1 ? "address" : "addresses"}` : "Nobody added yet"; },
     action: () => button("Add an address", null, () => edit(), ".primary"),
     render(el) {

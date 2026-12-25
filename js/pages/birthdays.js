@@ -106,7 +106,6 @@
 
   Hub.page({
     id: "birthdays", title: "Birthdays", collections: ["birthdays"],
-    help: "Everyone worth calling, and when.",
     status: () => { const x = soon()[0]; return x ? `${x.b.name}, ${when(x.days).toLowerCase()}` : "Nobody added yet"; },
     action: () => button("Add a birthday", null, () => edit(), ".primary"),
     home: () => {
@@ -120,8 +119,8 @@
       if (!all.length) { el.append(h("p.empty", "No birthdays yet. Add the first one."), panel()); return; }
       const next = all.filter((x) => x.days === all[0].days), first = new Date().getMonth();
       el.append(
-        h("section.next-up", h("p.meta", when(next[0].days)), h("h2", Hub.list(next.map((x) => x.b.name))),
-          h("p", [short(next[0].b), next.length === 1 && turning(next[0])].filter(Boolean).join(", ")), next.length === 1 && next[0].b.notes && h("p.words", next[0].b.notes)),
+        h("section.next-up", h("p.soon", next[0].days === 0 ? "Today's birthday:" : "Coming up next:"), h("h2", Hub.list(next.map((x) => x.b.name))),
+          h("p", [when(next[0].days), short(next[0].b), next.length === 1 && turning(next[0])].filter(Boolean).join(", ")), next.length === 1 && next[0].b.notes && h("p.words", next[0].b.notes)),
         panel(),
         h("section", h("h2", "All year"), h("div.months", d3.range(12).map((i) => (first + i) % 12).map((m) => {
           const l = all.filter((x) => x.b.month === m + 1).sort((x, y) => x.b.day - y.b.day);
