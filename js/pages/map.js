@@ -33,6 +33,16 @@
   const proj = d3.geoNaturalEarth1().fitExtent([[4, 4], [W - 4, H - 4]], { type: "Sphere" });
   const path = d3.geoPath(proj);
 
+  // What each button zooms to: west, south, east, north
+  const REGIONS = [["North America", -168, 7, -52, 74], ["South America", -82, -56, -34, 13], ["Europe", -25, 34, 45, 71.5], ["Africa", -19, -36, 52, 38], ["Asia", 26, -11, 150, 60], ["Oceania", 110, -48, 179.5, 1]];
+  // The map curves, so measure points all along the edges
+  function frame([, w, s, e, n]) {
+    const pts = d3.range(0, 1.01, 0.1).flatMap((t) => [[w + (e - w) * t, s], [w + (e - w) * t, n], [w, s + (n - s) * t], [e, s + (n - s) * t]]).map(proj);
+    const [x0, x1] = d3.extent(pts, (p) => p[0]), [y0, y1] = d3.extent(pts, (p) => p[1]);
+    const k = Math.min(W / (x1 - x0), H / (y1 - y0)), keep = (v, size) => Math.min(0, Math.max(size * (1 - k), v)); // never past the map's edge
+    return d3.zoomIdentity.translate(keep(W / 2 - (k * (x0 + x1)) / 2, W), keep(H / 2 - (k * (y0 + y1)) / 2, H)).scale(k);
+  }
+
   let show = null, picked = null, pinned = null, view = d3.zoomIdentity;
 
   const trips = () => saved().filter((t) => !show || (show in LABEL ? kind(t) === show : t.who.includes(show)));
@@ -239,11 +249,13 @@
       .filter((e) => (e.type === "wheel" ? e.ctrlKey || e.metaKey : e.touches ? e.touches.length > 1 || view.k > 1 : !e.button))
       .on("zoom", (e) => apply(e.transform));
     svg.call(zoom).on("dblclick.zoom", null).call(zoom.transform, view);
-    const by = (k) => svg.transition().duration(matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 250).call(zoom.scaleBy, k);
+    const glide = (ms) => svg.transition().duration(matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : ms);
+    const by = (k) => glide(250).call(zoom.scaleBy, k), go = (t) => glide(600).call(zoom.transform, t);
     box.append(svg.node(), tip, h("div.zoom",
       h("button.icon-btn", { type: "button", "aria-label": "Zoom in", onclick: () => by(1.8) }, icon("plus")),
       h("button.icon-btn", { type: "button", "aria-label": "Zoom out", onclick: () => by(1 / 1.8) }, icon("minus")),
-      h("button", { type: "button", onclick: () => svg.call(zoom.transform, d3.zoomIdentity) }, "Whole world")));
+      h("button", { type: "button", onclick: () => go(d3.zoomIdentity) }, "Whole world"),
+      REGIONS.map((x) => h("button", { type: "button", onclick: () => go(frame(x)) }, x[0]))));
   }
 
   // ---------- One person's trips ----------
@@ -271,6 +283,8 @@
         h("button.icon-btn", { type: "button", "aria-label": "Earlier in the row", onclick: () => slide(-1) }, icon("left")), h("button.icon-btn", { type: "button", "aria-label": "Further along the row", onclick: () => slide(1) }, icon("right")))), row);
   }
 
+  const hasPhotos = (t) => (t.photos || []).length > 0;
+
   Hub.page({
     id: "map", title: "Where we've been", nav: "Travel", collections: ["trips", "tripPrivate"],
     help: "Tap a country or a pin to see its trips and photos, or to add one.",
@@ -287,7 +301,8 @@
       const all = saved(), box = h("div.map");
       const count = (f) => new Set(all.filter(f).map((t) => t.country)).size;
       // Trips at the pin you tapped come first
-      const first = (t) => (pinned && pinned.includes(t.id) ? 0 : 1);
+      const first = (t) => (pinned && pinned.includes(t.id) ? 0 : hasPhotos(t) ? 1 : 2); // then ones with photos
+      const visit = (c) => { picked = c; pinned = null; Hub.refresh(); document.getElementById("picked").scrollIntoView({ block: "start" }); };
       const one = show && !(show in LABEL) ? person(show) : null;
       const here = picked && trips().filter((t) => t.country === picked).sort((a, b) => first(a) - first(b));
       if (!window.CITIES && all.some((t) => t.place)) loadTowns().then(() => location.hash === "#map" && !document.querySelector("dialog[open]") && Hub.refresh());
@@ -303,8 +318,9 @@
             : [h("h2", "Pick a country"), h("p", "Its trips and photos show up here.")])),
         one ? reel(one) : "",
         h("section", h("h2", one ? `Everywhere ${one.name} has been` : "Every country"), trips().length ? h("ul.places", d3.groups(trips(), (t) => t.country).sort((a, b) => d3.ascending(a[0], b[0])).map(([c, ts]) =>
-          h("li", h("button", { type: "button", "data-k": "c" + c, style: { "border-color": paint(colors(ts).get(c)) }, onclick: () => { picked = c; pinned = null; Hub.refresh(); document.getElementById("picked").scrollIntoView({ block: "center" }); } },
-            h("b", c), h("span.meta", colors(ts).get(c) === "all" ? "All of us" : Hub.names(everyone.filter((id) => ts.some((t) => t.who.includes(id))))))))) : h("p.empty", "No trips to show.")));
+          h("li", { style: { "border-color": paint(colors(ts).get(c)) } }, h("button", { type: "button", "data-k": "c" + c, onclick: () => visit(c) },
+            h("b", c), h("span.meta", colors(ts).get(c) === "all" ? "All of us" : Hub.names(everyone.filter((id) => ts.some((t) => t.who.includes(id)))))),
+            !show && ts.some(hasPhotos) && button("See photos", null, () => visit(c), ".linkish.see")))) : h("p.empty", "No trips to show.")));
       draw(box);
     },
   });
