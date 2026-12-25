@@ -232,7 +232,9 @@
     if (p) {
       const i = p.photos.indexOf(src), cap = p.captions ? p.captions[i] : i === 0 ? p.text : ""; // older posts had words for the whole set
       const by = p.by === "parents" ? CONFIG.people.filter((x) => !x.kid).map((x) => x.name).join(" + ") : person(p.by).name;
-      return [cap ? `${by}: ${cap}` : by];
+      if (cap) return [`${by}: ${cap}`];
+      const who = by.replace(" + ", " and "); // no caption, so go by the section it's in
+      return [{ friends: `${who} and friends`, work: `${who} and co. working hard`, outside: `${who} somewhere in the world`, life: `From ${who}'s life` }[Hub.albumOf(p, i)] || who];
     }
     const t = Hub.store.list("trips").find(has);
     if (!t) return [];

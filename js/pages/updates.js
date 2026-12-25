@@ -24,6 +24,7 @@
     return mine[1] ? mine[0] : post[1] ? post[0] : "life";
   };
   const album = (p, i) => (p.albums && ALBUMS.some((a) => a.id === p.albums[i]) ? p.albums[i] : guess(p, i));
+  Hub.albumOf = album; // the playlist cover uses it too
   const choices = [{ id: "", name: "Sort it for me" }, ...ALBUMS.map((a) => ({ id: a.id, name: a.short || a.name }))];
   const SHOW = 6, all = new Set(), talking = new Set(); // sections opened up, posts with the comment box out
   const drafts = {}; // half-written comments survive the page redrawing
