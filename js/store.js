@@ -81,15 +81,16 @@ window.Hub = { pages: [] };
   const unused = (refs) => { const kept = new Set(Object.values(cache).flatMap((b) => [...b.values()].flatMap(filed))); return refs.filter((r) => !kept.has(r)); };
   const filed = (i) => ((i && i.photos) || []).filter((p) => p.startsWith("photo:"));
 
+  let running = 0; // saves and helper calls that haven't finished
   async function write(fn) {
-    writes++;
+    writes++; running++;
     if (!persistent) return;
     try { await fn(); }
     catch (e) {
       console.error(e);
       Hub.toast(shared ? "That didn't save. Check your connection and try again." : "That didn't save. This browser may be out of storage space.");
       throw e;
-    } finally { writes++; }
+    } finally { writes++; running--; }
   }
 
   // Tidies data saved by the first version of the site
@@ -173,6 +174,11 @@ window.Hub = { pages: [] };
     },
     // Runs a helper that lives in Supabase, for jobs that need a private key
     async helper(name, body) {
+      running++;
+      try { return await this.callHelper(name, body); } finally { running--; }
+    },
+    busy: () => running > 0,
+    async callHelper(name, body) {
       const call = () => cloud.sb.functions.invoke(name, { body });
       let { data, error } = await call();
       if (error && error.context && error.context.status === 401) {
