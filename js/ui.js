@@ -225,6 +225,21 @@
   };
   // Photos the whole family can see, from Updates and Travel. Private ones never count.
   const familyPhotos = () => [...new Set([...Hub.store.list("posts"), ...Hub.store.list("trips")].filter((r) => !r.seenBy).flatMap((r) => r.photos || []))].sort();
+  // Where one of those came from, as short lines: "Avery: Girlhood", or "Mom and Dad's trip to Rome" and when
+  function photoStory(src) {
+    const has = (r) => !r.seenBy && (r.photos || []).includes(src);
+    const p = Hub.store.list("posts").find(has);
+    if (p) {
+      const i = p.photos.indexOf(src), cap = p.captions ? p.captions[i] : i === 0 ? p.text : ""; // older posts had words for the whole set
+      const by = p.by === "parents" ? CONFIG.people.filter((x) => !x.kid).map((x) => x.name).join(" + ") : person(p.by).name;
+      return [cap ? `${by}: ${cap}` : by];
+    }
+    const t = Hub.store.list("trips").find(has);
+    if (!t) return [];
+    const n = CONFIG.people.filter((x) => t.who.includes(x.id)).map((x) => x.name);
+    const names = n.length > 2 ? n.slice(0, -1).join(", ") + ", and " + n[n.length - 1] : n.join(" and ");
+    return [`${names}'s trip to ${t.place || t.country}`, t.date].filter(Boolean);
+  }
 
   const photo = (src, alt) => h("button.photo", { type: "button", "aria-label": "Open photo: " + alt, onclick: () => lightbox(src, alt) }, img(src, { alt }));
 
@@ -252,7 +267,7 @@
       h("div.people", CONFIG.people.map((p) => button(p.name, null, () => { Hub.setMe(p.id); d.close(); Hub.refresh(); fn(); })))), ".small");
   };
 
-  Object.assign(Hub, { h, icon, person, names, list, who, button, chips, toast, dialog, confirm, form, photo, day, date, iso, today, link, download, img, shrink, needMe, gallery, familyPhotos });
+  Object.assign(Hub, { h, icon, person, names, list, who, button, chips, toast, dialog, confirm, form, photo, day, date, iso, today, link, download, img, shrink, needMe, gallery, familyPhotos, photoStory });
 
   /* Add a tab: see js/pages/_template.js */
   Hub.page = (p) => Hub.pages.push(p);

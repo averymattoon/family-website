@@ -190,11 +190,11 @@
     status: () => (people().length ? heading() : "Waiting for the first Spotify"),
     action: () => (people().length ? [linked() && button("Save to my Spotify", null, savePlaylist, ".primary"), button("Shuffle", null, () => { seed++; Hub.refresh(); })].filter(Boolean) : []),
     render(el) {
-      const list = mix(), both = [...shared()].slice(0, 8);
+      const list = mix(), both = [...shared()].slice(0, 8), pic = cover(), story = Hub.photoStory(pic);
       el.append(...[
         connected().length > 1 && picker(),
         list.length > 0 && Hub.chips(PARTS, (x) => x === part, (x) => { part = x; Hub.refresh(); }, "Time of day", ".tabs"),
-        list.length > 0 && h("section.daylist", h("div.sleeve", Hub.img(cover(), { alt: "", loading: "eager" }), h("div", h("h2", heading()), h("p.meta", `${list.length} songs from ${Hub.names(people().map((p) => p.id))}`))),
+        list.length > 0 && h("section.daylist", h("div.sleeve", h("figure", Hub.img(pic, { alt: story.join(". "), loading: "eager" }), story.length > 0 && h("figcaption", story.map((x) => h("span", x)))), h("div", h("h2", heading()), h("p.meta", `${list.length} songs from ${Hub.names(people().map((p) => p.id))}`))),
           h("ol", list.map((s) => h("li", s.img ? h("img.art", { src: s.img, alt: "", loading: "lazy" }) : h("span.art", icon("music")),
             h("div", h("b", s.title), h("span", s.artists.join(", "))), who(s.by), Hub.link(s.url, "Play on Spotify")))),
           h("p.meta", "Songs and covers come from Spotify.")),
