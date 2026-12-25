@@ -199,3 +199,5 @@ dialog { width: min(600px, calc(100vw - 1.5rem)); max-height: calc(100dvh - 2rem
 .sleeve figure { margin: 0; } .sleeve figcaption { margin-top: .7rem; font-size: .92rem; line-height: 1.45; color: var(--soft); overflow-wrap: anywhere; } .sleeve figcaption span { display: block; } .sleeve figcaption span:first-child { color: var(--ink); font-weight: 600; }
 /* The caption gets its own row, so the title stays level with the photo */
 @media (min-width: 601px) { .sleeve { row-gap: 0; } .sleeve figure { display: contents; } .sleeve figure img { grid-area: 1 / 1; } .sleeve figcaption { grid-area: 2 / 1; } .sleeve > div { grid-area: 1 / 2; } }
+/* Address cards */
+.book article { background: var(--accent); border-color: var(--accent); color: #fff; } .book a, .book button { color: #fff; } .book article .meta { color: #cfdada; } .book .btn, .book button:not(.plain) { border-color: rgb(255 255 255 / .6); } .book .btn:hover, .book button:not(.plain):hover { background: #fff; border-color: #fff; color: var(--ink); } .book button.plain:hover { color: #fff; } .book :focus-visible { outline-color: #fff; }
