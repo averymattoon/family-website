@@ -36,6 +36,8 @@
   };
 
   const person = (id) => CONFIG.people.find((p) => p.id === id) || { id, name: "Someone", color: "#5b6b62" };
+  // "Ann", "Ann and Bob", "Ann, Bob and Cy"
+  const list = (n) => (n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n[n.length - 1]);
   const names = (ids) => {
     const n = ids.map((i) => person(i).name);
     return n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n[n.length - 1];
@@ -250,7 +252,7 @@
       h("div.people", CONFIG.people.map((p) => button(p.name, null, () => { Hub.setMe(p.id); d.close(); Hub.refresh(); fn(); })))), ".small");
   };
 
-  Object.assign(Hub, { h, icon, person, names, who, button, chips, toast, dialog, confirm, form, photo, day, date, iso, today, link, download, img, shrink, needMe, gallery, familyPhotos });
+  Object.assign(Hub, { h, icon, person, names, list, who, button, chips, toast, dialog, confirm, form, photo, day, date, iso, today, link, download, img, shrink, needMe, gallery, familyPhotos });
 
   /* Add a tab: see js/pages/_template.js */
   Hub.page = (p) => Hub.pages.push(p);

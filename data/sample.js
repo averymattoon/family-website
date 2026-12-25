@@ -9,7 +9,6 @@ window.SAMPLE = function () {
       runs.push({ id: `s-${p}-${d}`, person: p, date: ago(d), sport: d % 5 ? "run" : "walk", name: "Example", miles, minutes: miles * (pc + rnd() * 1.4 - 0.7), climb: Math.round(miles * (30 + rnd() * 60)) });
     }
   });
-  const r = (id, name, cuisine, main, minutes, serves, ingredients, steps, extra) => ({ id, name, cuisine, main, minutes, serves, ingredients, steps, updatedAt: at(6), ...extra });
   const s = (id, person, title, artist, vibe, when) => ({ id, person, title, artist, vibe, when });
   const SONGS = [
       s("m1", "mom", "Dreams", "Fleetwood Mac", "golden", "evening"), s("m2", "mom", "Here Comes the Sun", "The Beatles", "sunny", "morning"), s("m3", "mom", "Lovely Day", "Bill Withers", "sunny", "afternoon"), s("m4", "mom", "Landslide", "Fleetwood Mac", "wistful", "late"),
@@ -25,15 +24,11 @@ window.SAMPLE = function () {
     ],
     hearts: [{ id: "p1_mom", post: "p1", by: "mom" }, { id: "p1_dad", post: "p1", by: "dad" }, { id: "p2_dad", post: "p2", by: "dad" }],
     comments: [{ id: "c1", post: "p1", by: "mom", text: "This is where comments go!" }],
-    wants: [{ id: "r1_dad", recipe: "r1", by: "dad" }, { id: "r1_avery", recipe: "r1", by: "avery" }, { id: "r4_ryland", recipe: "r4", by: "ryland" }],
-    recipes: [
-      r("r1", "Lemon chicken and rice", "Mediterranean", "chicken, rice, lemon", 45, 4, "8 chicken thighs\n1 1/2 cups rice\n2 lemons\n3 cups chicken broth\n4 cloves garlic\n2 tsp dried oregano", "Brown the chicken in a deep pan and set it aside.\nCook the garlic for a minute, then stir in the rice and oregano.\nAdd the broth and the juice of both lemons, and put the chicken back on top.\nCover and simmer until the rice is tender and the thickest piece of chicken reads 165°F.", {}),
-      r("r2", "Black bean tacos", "Mexican", "black beans, tortillas, avocado", 20, 4, "2 cans black beans\n8 corn tortillas\n2 avocados\n1 lime\n1 tsp cumin\n1/2 cup crumbled cheese", "Warm the beans with the cumin and a splash of water, mashing a few.\nToast the tortillas in a dry pan.\nFill with beans, avocado, cheese, and a squeeze of lime."),
-      r("r3", "Weeknight tomato pasta", "Italian", "pasta, tomatoes, garlic", 25, 4, "1 lb pasta\n1 large can whole tomatoes\n5 cloves garlic\n1/4 cup olive oil\nBasil", "Soften the sliced garlic in the oil over low heat.\nCrush in the tomatoes and simmer for 15 minutes.\nToss with the cooked pasta and torn basil."),
-      r("r4", "Ginger beef stir-fry", "Chinese", "beef, broccoli, rice, ginger", 30, 4, "1 lb flank steak, sliced thin\n1 head broccoli\n2 tbsp grated ginger\n3 tbsp soy sauce\n1 tbsp cornstarch\n2 cups rice, cooked", "Toss the beef with the soy sauce, ginger, and cornstarch.\nSear it in a very hot pan and take it out.\nCook the broccoli with a splash of water, then return the beef.\nServe over rice.", {}),
-      r("r5", "Chickpea curry", "Indian", "chickpeas, coconut milk, tomatoes, rice", 35, 4, "2 cans chickpeas\n1 can coconut milk\n1 can diced tomatoes\n1 onion\n2 tbsp curry powder\n2 cups rice, cooked", "Cook the chopped onion until golden, then stir in the curry powder.\nAdd the tomatoes, chickpeas, and coconut milk.\nSimmer for 20 minutes and serve over rice."),
-      r("r6", "Sheet pan sausage and peppers", "American", "sausage, peppers, potatoes", 45, 4, "6 Italian sausages\n3 bell peppers\n1 lb small potatoes, halved\n1 onion\n3 tbsp olive oil", "Heat the oven to 425°F.\nToss the vegetables with oil and salt on a sheet pan and tuck in the sausages.\nRoast for about 35 minutes, until the potatoes are tender and the sausages read 160°F inside."),
+    birthdays: [
+      { id: "b1", name: "Example: Aunt Carol", month: 3, day: 14, year: 1961, notes: "Loves lemon cake", updatedAt: at(3) },
+      { id: "b2", name: "Example: Cousin Sam", month: 9, day: 2, updatedAt: at(3) },
     ],
+    addresses: [{ id: "a1", name: "Example: The Smith Family", address: "12 Example Street\nAnytown, NY 10000", phone: "", updatedAt: at(3) }],
     trips: [
       { id: "t1", country: "Italy", place: "Rome", who: ["mom", "dad", "avery", "ryland"], date: "Example", notes: "A trip with all four people turns the country gold.", photos: ["images/morning.jpg"], updatedAt: at(8) },
       { id: "t2", country: "Japan", place: "Kyoto", who: ["mom", "dad"], date: "Example", notes: "Trips with only some of you are blue.", photos: [], updatedAt: at(9) },
@@ -47,11 +42,5 @@ window.SAMPLE = function () {
       return { id: p.id, artists: mine.map((x) => x.artist), clock: Object.fromEntries(mine.map((x) => [x.artist, { [x.when]: 4 }])),
         tracks: mine.map((x) => ({ id: x.id, title: x.title, artists: [x.artist], url: "https://open.spotify.com/search/" + encodeURIComponent(x.title + " " + x.artist) })) };
     }),
-    wishes: [
-      { id: "w1", for: "mom", name: "Example: a cast iron pan", price: "$40", size: "12 inch", top: "yes", updatedAt: at(3) },
-      { id: "w2", for: "dad", name: "Example: running socks", price: "$18", size: "Large", top: "", updatedAt: at(5) },
-      { id: "w3", for: "avery", name: "Example: a day pack", price: "$90", size: "20 liters, any green", top: "yes", updatedAt: at(7) },
-      { id: "w4", for: "ryland", name: "Example: a headlamp", price: "$35", top: "", updatedAt: at(9) },
-    ],
   };
 };
