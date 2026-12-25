@@ -6,10 +6,15 @@
   const LABEL = { all: "All of us together", some: "Some of us" };
   const everyone = CONFIG.people.map((p) => p.id);
   const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
-  const kind = (t) => (same(t.who, everyone) ? "all" : "some");
-  // Gold and blue for the whole family; one person's own color when they're picked
-  const paint = (k) => (show && !(show in LABEL) ? person(show).color : COL[k]);
-  const pinPaint = (k) => (show && !(show in LABEL) ? person(show).line : PIN[k]);
+  // "all" for everyone together, "some" for a few, or one person's id when it was only them
+  const kind = (t) => (same(t.who, everyone) ? "all" : t.who.length === 1 ? t.who[0] : "some");
+  function standing(ts) {
+    const been = [...new Set(ts.flatMap((t) => t.who))];
+    return ts.some((t) => kind(t) === "all") ? "all" : been.length === 1 ? been[0] : "some";
+  }
+  // Gold for all of us, blue for a few, and one person's own color when it was only them, or when they're picked
+  const paint = (k) => (show && !(show in LABEL) ? person(show).color : COL[k] || person(k).color);
+  const pinPaint = (k) => (show && !(show in LABEL) ? person(show).line : PIN[k] || person(k).line);
 
   // The map file shortens some names; show them in full
   const FULL = { "Dominican Rep.": "Dominican Republic", "Bosnia and Herz.": "Bosnia and Herzegovina", "Central African Rep.": "Central African Republic", "Dem. Rep. Congo": "Democratic Republic of the Congo", "Congo": "Republic of the Congo", "Eq. Guinea": "Equatorial Guinea", "S. Sudan": "South Sudan", "W. Sahara": "Western Sahara", "Solomon Is.": "Solomon Islands", "Marshall Is.": "Marshall Islands", "N. Mariana Is.": "Northern Mariana Islands", "U.S. Virgin Is.": "U.S. Virgin Islands", "British Virgin Is.": "British Virgin Islands", "Cayman Is.": "Cayman Islands", "Cook Is.": "Cook Islands", "Falkland Is.": "Falkland Islands", "Faeroe Is.": "Faroe Islands", "Turks and Caicos Is.": "Turks and Caicos Islands", "St. Vin. and Gren.": "Saint Vincent and the Grenadines", "St. Kitts and Nevis": "Saint Kitts and Nevis", "Antigua and Barb.": "Antigua and Barbuda", "Fr. Polynesia": "French Polynesia", "Wallis and Futuna Is.": "Wallis and Futuna", "Pitcairn Is.": "Pitcairn Islands", "N. Cyprus": "Northern Cyprus", "S. Geo. and the Is.": "South Georgia", "Br. Indian Ocean Ter.": "British Indian Ocean Territory", "Indian Ocean Ter.": "Indian Ocean Territories", "Fr. S. Antarctic Lands": "French Southern Lands", "Heard I. and McDonald Is.": "Heard and McDonald Islands", "Ashmore and Cartier Is.": "Ashmore and Cartier Islands" };
@@ -45,7 +50,12 @@
 
   let show = null, picked = null, pinned = null, view = d3.zoomIdentity;
 
-  const trips = () => saved().filter((t) => !show || (show in LABEL ? kind(t) === show : t.who.includes(show)));
+  const trips = () => {
+    const list = saved();
+    if (show !== "some") return list.filter((t) => !show || (show === "all" ? kind(t) === "all" : t.who.includes(show)));
+    const best = colors(list);
+    return list.filter((t) => best.get(t.country) === "some");
+  };
 
   // ---------- Finding a place by name ----------
   // The list of towns is big, so it only loads when this page needs it.
@@ -180,12 +190,7 @@
     t.place && t.pin !== false && window.CITIES && !pinOf(t) && h("p.meta", "No pin yet. Edit this trip to place it on the map."),
     button("Edit or add photos", null, () => edit(t), ".linkish"));
 
-  // A country takes the color of its biggest gathering
-  function colors(list) {
-    const best = new Map(), rank = { some: 1, all: 2 };
-    list.forEach((t) => { const k = kind(t); if (!best.has(t.country) || rank[k] > rank[best.get(t.country)]) best.set(t.country, k); });
-    return best;
-  }
+  const colors = (list) => new Map(d3.groups(list, (t) => t.country).map(([c, ts]) => [c, standing(ts)]));
 
   const DROP = "M0 0C-1.6-4.2-6.5-7.6-6.5-12.6A6.5 6.5 0 0 1 6.5-12.6C6.5-7.6 1.6-4.2 0 0Z"; // a map pin whose tip is the exact spot
 
@@ -237,7 +242,7 @@
       .on("click", (e, d) => { e.stopPropagation(); pick(d.trips[0].country, d.trips.map((t) => t.id)); })
       .on("keydown", (e, d) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(d.trips[0].country, d.trips.map((t) => t.id)); } });
     pins.append("circle").attr("r", 13).attr("cy", -9).attr("class", "hit"); // easier to tap
-    pins.append("path").attr("d", DROP).style("fill", (d) => (pinPaint(d.trips.some((t) => kind(t) === "all") ? "all" : "some")));
+    pins.append("path").attr("d", DROP).style("fill", (d) => pinPaint(standing(d.trips)));
     pins.append("circle").attr("r", 2.3).attr("cy", -12.6).attr("class", "dot");
     const apply = (t) => {
       view = t; g.attr("transform", t);
@@ -293,7 +298,7 @@
     home: () => {
       const best = colors(saved());
       const svg = d3.create("svg").attr("viewBox", `0 0 ${W} ${H - 30}`).attr("aria-hidden", "true");
-      svg.append("g").selectAll("path").data(shapes.filter((f) => nameOf(f) !== "Antarctica")).join("path").attr("d", path).attr("class", "land").style("fill", (f) => (best.has(nameOf(f)) ? COL[best.get(nameOf(f))] : null));
+      svg.append("g").selectAll("path").data(shapes.filter((f) => nameOf(f) !== "Antarctica")).join("path").attr("d", path).attr("class", "land").style("fill", (f) => (best.has(nameOf(f)) ? COL[best.get(nameOf(f))] || person(best.get(nameOf(f))).color : null));
       svg.append("path").datum(borders).attr("d", path).attr("class", "borders");
       return h("section.world", h("div.wrap", h("div", h("h2", "Where we've been"), h("p", `${best.size} ${best.size === 1 ? "country" : "countries"} between the four of us.`), h("a.btn", { href: "#map" }, "Open the map")), h("div", svg.node())));
     },
@@ -308,9 +313,10 @@
       if (!window.CITIES && all.some((t) => t.place)) loadTowns().then(() => location.hash === "#map" && !document.querySelector("dialog[open]") && Hub.refresh());
       el.append(
         Hub.chips([{ id: null, name: `Everything (${count(() => true)})` },
-          ...Object.keys(LABEL).map((k) => ({ id: k, name: `${LABEL[k]} (${count((t) => kind(t) === k)})`, color: COL[k] })),
+          ...Object.keys(LABEL).map((k) => ({ id: k, name: `${LABEL[k]} (${[...colors(all).values()].filter((v) => v === k).length})`, color: COL[k] })),
           ...CONFIG.people.map((p) => ({ id: p.id, name: `${p.name} (${count((t) => t.who.includes(p.id))})`, color: p.color }))],
           (x) => x === show, (x) => { show = x; Hub.refresh(); }, "Show trips by"),
+        Hub.me() ? h("p.my-color", h("i", { style: { background: person(Hub.me()).color } }), "This is your color.", button("Change it", null, Hub.pickColor, ".linkish")) : "",
         h("div.map-wrap", box, h("aside", { id: "picked", "aria-live": "polite" },
           picked ? [h("div.picked-head", h("h2", picked), h("button.icon-btn", { type: "button", "aria-label": `Close ${picked}`, onclick: () => { picked = pinned = null; Hub.refresh(); } }, icon("close"))), here.length ? here.map(tripCard) : h("p", "No trips here yet."),
             button(`Add a trip to ${picked}`, null, () => edit(null, { country: picked }))]

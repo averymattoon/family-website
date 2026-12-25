@@ -5,6 +5,32 @@
   const main = $("main"), header = $("header"), footer = $("footer");
   let shown = null;
 
+  // ---------- Everyone's color ----------
+  const START_COLORS = CONFIG.people.map((p) => ({ id: p.id, color: p.color, line: p.line }));
+  // Puts each person's pick in place of the color they started with. Nobody ever shares one:
+  // if two people picked the same at the same moment, the first keeps it.
+  function useColors() {
+    const used = new Set(), picks = CONFIG.people.map((p) => store.get("site", "color-" + p.id)).filter(Boolean).sort((a, b) => a.updatedAt - b.updatedAt);
+    const give = (id, c) => { const p = CONFIG.people.find((x) => x.id === id); p.color = c.color; p.line = c.line; used.add(c.color); done.add(id); };
+    const done = new Set(), free = (c) => c && !used.has(c.color);
+    for (const r of picks) { const c = CONFIG.colors.find((x) => x.id === r.color); if (free(c)) give(r.id.slice(6), c); }
+    for (const s of START_COLORS) if (!done.has(s.id)) give(s.id, free(s) ? s : CONFIG.colors.find(free));
+  }
+  Hub.pickColor = () => {
+    const d = Hub.dialog("Pick your color", h("div.stack", h("p", "It marks the places only you have been, and stands for you around the site."), h("div.swatches", CONFIG.colors.map((c) => {
+      const owner = CONFIG.people.find((p) => p.color === c.color), mine = owner && owner.id === Hub.me();
+      return h("button.swatch", { type: "button", disabled: !!owner && !mine, "aria-pressed": String(!!mine), onclick: async () => {
+        if (mine) return d.close();
+        try {
+          await store.refresh(); useColors(); // someone may have just taken it
+          if (CONFIG.people.some((p) => p.color === c.color)) { d.close(); Hub.toast(`Someone just took ${c.name}. Pick another.`); return Hub.pickColor(); }
+          await store.save("site", { id: "color-" + Hub.me(), color: c.id });
+          d.close(); Hub.toast(`Your color is ${c.name} now`);
+        } catch (e) { console.error(e); Hub.toast("That didn't save. Try again."); }
+      } }, h("i", { style: { background: c.color } }), h("b", c.name), owner && h("span.meta", mine ? "Yours now" : `${owner.name} has this`));
+    }))), ".wide");
+  };
+
   const current = () => Hub.pages.find((p) => p.id === location.hash.slice(1)) || null;
   const navLink = (p, page) => h("a", { href: "#" + p.id, "data-k": "nav" + p.id, "aria-current": page === p ? "page" : null }, p.nav || p.title);
 
@@ -215,6 +241,7 @@
   }
 
   function render() {
+    useColors();
     const page = current(), id = page ? page.id : "", same = shown === id, y = scrollY;
     const k = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null;
     drawHeader(page); drawFooter();
@@ -249,6 +276,7 @@
       !store.shared && h("section", h("h3", "Who's here?"), h("div.people", CONFIG.people.map((p) =>
         h("button", { type: "button", "aria-pressed": String(Hub.me() === p.id), onclick: () => { Hub.setMe(p.id); d.close(); render(); } }, p.name)))),
       store.shared && h("section", pwForm),
+      Hub.me() && h("section", h("h3", "Your color"), h("div.actions", button("Change my color", null, () => { d.close(); Hub.pickColor(); }))),
       h("section", h("h3", "Home page photo"), h("p", "Choose the photo, and crop it separately for computers and phones."),
         h("div.actions", button("Change or crop photo", null, () => { d.close(); editHero(); }))),
       store.shared && h("section", h("h3", "Sign-in page photo"), h("p", isAdmin() ? "Set the one everyone starts with, or change it for just one person." : "Just for you. It shows on any device you've signed in on before, even while you're signed out."),
