@@ -5,10 +5,11 @@ window.CONFIG = {
 
   // "color" is for the map and dots. "line" is a deeper shade of it, for charts and pins on white.
   // "id" is used behind the scenes, so leave it alone. Change "name" freely.
+  // "admin" can set the sign-in photo for everyone.
   people: [
     { id: "mom",    name: "Mom",    color: "#CEA2FD", line: "#7a45d6" },
     { id: "dad",    name: "Dad",    color: "#FFABCF", line: "#d6478c" },
-    { id: "avery",  name: "Avery",  color: "#AECB8F", line: "#2f6420", kid: true },
+    { id: "avery",  name: "Avery",  color: "#AECB8F", line: "#2f6420", kid: true, admin: true },
     { id: "ryland", name: "Ryland", color: "#FF964F", line: "#ef7d1a", kid: true },
   ],
 

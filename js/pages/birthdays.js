@@ -41,6 +41,8 @@
   const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
   const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   const about = (sub) => { const j = sub.toJSON(); return { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }; };
+  const clock = (n) => `${n % 12 || 12} ${n < 12 ? "AM" : "PM"}`; // 9 becomes "9 AM"
+  let hour = 9; // when this device gets them
   let state = "checking", key = null, reg = null, checked = false; // off, on, busy, blocked, install, unable, setup
 
   const show = (s) => { state = s; const el = document.getElementById("notify"); if (el) el.replaceWith(panel()); };
@@ -53,7 +55,8 @@
       // Asking for the key now means the button can act the moment it's tapped, which iPhones insist on
       key = (await store.helper("notify", { action: "key" })).key;
       if (sub && Notification.permission === "granted") {
-        await store.helper("notify", { action: "on", device: { ...about(sub), quiet: true } }); // keeps the time zone current
+        const r = await store.helper("notify", { action: "on", device: { ...about(sub), quiet: true } }); // keeps the time zone current
+        if (Number.isInteger(r.hour)) hour = r.hour;
         return show("on");
       }
       show(Notification.permission === "denied" ? "blocked" : "off");
@@ -66,11 +69,26 @@
       if ((await asked) !== "granted") return show(Notification.permission === "denied" ? "blocked" : "off");
       await navigator.serviceWorker.ready;
       const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) }));
-      const r = await store.helper("notify", { action: "on", device: about(sub) });
+      const r = await store.helper("notify", { action: "on", device: { ...about(sub), hour } });
       show("on");
       Hub.toast(r.ok ? "Notifications are on. A test one is on its way." : "Turned on, but the test didn't go through. Tell Avery if one never shows up.");
     } catch (e) { console.error(e); show("off"); Hub.toast("That didn't work. Check your connection and try again."); }
   }
+  async function changeTime(to) {
+    const was = hour;
+    hour = to;
+    if (state !== "on") return show(state); // not turned on yet, so it's just remembered for when they are
+    try {
+      const r = await store.helper("notify", { action: "on", device: { ...about(await reg.pushManager.getSubscription()), quiet: true, hour } });
+      if (r.hour !== to) throw new Error("not saved");
+      Hub.toast(`You'll get them at ${clock(to)}`);
+    } catch (e) { console.error(e); hour = was; Hub.toast("That didn't save. Try again."); }
+    show("on");
+  }
+  const picker = () => {
+    const el = h("select", { id: "nhour", onchange: () => changeTime(+el.value) }, d3.range(5, 23).map((n) => h("option", { value: n, selected: n === hour }, clock(n))));
+    return h("div.field.time", h("label", { for: "nhour" }, "What time?"), el);
+  };
   async function forget() {
     const r = able() && (await navigator.serviceWorker.getRegistration()), sub = r && (await r.pushManager.getSubscription());
     if (!sub) return;
@@ -91,8 +109,8 @@
     const say = {
       checking: [h("p", "Checking this device")],
       busy: [h("p", "One moment")],
-      off: [h("p", "Get a notification on this device at 9 in the morning whenever it's someone's birthday."), button("Turn on notifications", null, turnOn, ".primary")],
-      on: [h("p", "They're on for this device. You'll hear from us at 9 in the morning on someone's birthday."), button("Turn off", null, turnOff)],
+      off: [h("p", "Get a notification on this device whenever it's someone's birthday."), picker(), button("Turn on notifications", null, turnOn, ".primary")],
+      on: [h("p", `They're on for this device. You'll hear from us at ${clock(hour)} on someone's birthday.`), picker(), button("Turn off", null, turnOff)],
       blocked: [h("p", apple ? "They're blocked on this phone. Open the Settings app, then Notifications, find Mattoon, and turn on Allow Notifications. Then come back here."
         : "They're blocked in this browser. Click the icon next to the web address, allow notifications for this site, then reload the page.")],
       install: [h("p", "On an iPhone or iPad, add this site to your home screen first:"),

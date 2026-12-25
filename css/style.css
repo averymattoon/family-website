@@ -99,7 +99,7 @@ input[type=checkbox] { width: 1.25rem; height: 1.25rem; flex: none; accent-color
 .gate { max-width: 480px; display: grid; gap: .9rem; } .gate > button { justify-self: start; } .logins { display: grid; gap: 2.2rem; } .logins article { border-top: 1px solid var(--ink); padding-top: 1rem; display: grid; gap: .6rem; } .logins h2 { font-size: 1.6rem; } .login-row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; } .k { width: 6.2rem; font-weight: 600; } code { font: 500 1.05rem ui-monospace, Menlo, Consolas, monospace; min-width: 12rem; overflow-wrap: anywhere; }
 
 /* Sign in */
-.signin { min-height: 100vh; display: grid; grid-template-columns: 1.3fr 1fr; } .signin > img { width: 100%; height: 100vh; object-fit: cover; position: sticky; top: 0; } .signin-in { padding: clamp(1.5rem, 5vw, 5rem); display: grid; align-content: center; gap: 3rem; } .signin h1 { font-size: clamp(2.4rem, 4.5vw, 3.6rem); margin-bottom: 2rem; } .signin .stack h1 { margin: 0; } .signin-in .help { margin-top: 1.5rem; } .signin form, .signin .stack { max-width: 440px; } .signin .stack { justify-items: start; }
+.signin { min-height: 100vh; display: grid; grid-template-columns: 1.3fr 1fr; } .door { height: 100vh; position: sticky; top: 0; overflow: hidden; background: var(--mist); } .door img { width: 100%; height: 100%; object-fit: cover; } .door.framed img { position: absolute; max-width: none; } .signin-in { padding: clamp(1.5rem, 5vw, 5rem); display: grid; align-content: center; gap: 3rem; } .signin h1 { font-size: clamp(2.4rem, 4.5vw, 3.6rem); margin-bottom: 2rem; } .signin .stack h1 { margin: 0; } .signin-in .help { margin-top: 1.5rem; } .signin form, .signin .stack { max-width: 440px; } .signin .stack { justify-items: start; }
 
 /* Pop-ups */
 dialog { width: min(600px, calc(100vw - 1.5rem)); max-height: calc(100dvh - 2rem); border: 0; border-radius: 2px; padding: clamp(1.3rem, 4vw, 2.4rem); color: var(--ink); overflow: auto; } dialog.wide { width: min(860px, calc(100vw - 1.5rem)); } dialog.small { width: min(460px, calc(100vw - 1.5rem)); } dialog::backdrop { background: rgb(8 24 27 / .65); }
@@ -114,7 +114,7 @@ dialog { width: min(600px, calc(100vw - 1.5rem)); max-height: calc(100dvh - 2rem
 }
 @media (max-width: 900px) {
   .latest-grid, .world .wrap, .split, .shop, .signin { grid-template-columns: minmax(0, 1fr); } .latest-grid a:first-child img { aspect-ratio: 3/2; height: auto; } .shop { gap: 1.5rem; } .world .wrap, .split { gap: 2rem; }
-  .side { border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); } .side summary { margin: 0; padding: .9rem 0; } .signin > img { height: 28vh; position: static; } .signin { align-content: start; min-height: 0; } .signin-in { gap: 1.5rem; }
+  .side { border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); } .side summary { margin: 0; padding: .9rem 0; } .door { height: 34vh; position: relative; } .signin { align-content: start; min-height: 0; } .signin-in { gap: 1.5rem; }
   #footer .wrap { grid-template-columns: 1fr; gap: 1.8rem; } .daylist li { grid-template-columns: 56px minmax(0, 1fr) auto; gap: .1rem 1rem; } .daylist .art { grid-row: span 2; } .daylist li div { grid-column: 2 / 4; } .daylist li .who { grid-column: 2; } .daylist li a { grid-column: 3; }
   .stop:not(.first):not(.last) { display: none; } .duel .tag { display: flex; margin: 0; } .tabs { gap: 0 1.4rem; } .page-act { width: 100%; }
 }
@@ -190,3 +190,5 @@ dialog { width: min(600px, calc(100vw - 1.5rem)); max-height: calc(100dvh - 2rem
 /* Addresses */
 .find { max-width: 420px; margin-bottom: 2.4rem; } .book { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 1.4rem; } .book article { display: grid; gap: .7rem; align-content: start; border: 1px solid var(--line); padding: 1.4rem 1.5rem; } .book h2 { font-size: 1.5rem; margin: 0; } .book article > .row:first-child { justify-content: space-between; flex-wrap: nowrap; align-items: baseline; } .book .lines { white-space: pre-line; overflow-wrap: anywhere; user-select: all; } .book .row:last-child { margin-top: .4rem; }
 #footer :focus-visible { outline-color: #fff; } .next-up .soon { font-weight: 600; color: var(--accent); }
+.crop-pair { display: flex; flex-wrap: wrap; gap: 2rem 3rem; align-items: flex-start; } .crop-pair .crop-set { flex: 0 1 300px; }
+.notify .time { margin: 0; width: 170px; }

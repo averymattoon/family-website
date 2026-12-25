@@ -121,6 +121,81 @@
     show(true);
   }
 
+  // ---------- Sign-in page photo: everyone can pick their own ----------
+  // Family photos are locked until someone signs in, so each device keeps its own copy of
+  // the photo for next time. Until then, or on a new device, the mountains stand in.
+  const DOOR = "doorPhoto", stacked = matchMedia("(max-width: 900px)");
+  const START = { x: 0.5, y: 0.4, zoom: 1 };
+  const isAdmin = () => !!(person(Hub.me()) || {}).admin;
+  const doorRec = (who = Hub.me()) => { const r = store.get("site", "door-" + who); return r && r.photos && r.photos[0] ? r : null; };
+  // Their own photo, or else the one set for everyone, or else the home page one
+  function doorPick() {
+    const own = doorRec() || doorRec("everyone"), r = own || heroRec();
+    return r && { src: r.photos[0], computer: (own ? r.computer : r.phone) || START, phone: (own ? r.phone : r.wide) || START };
+  }
+  function doorSaved() { try { return JSON.parse(localStorage.getItem(DOOR)); } catch (e) { return null; } }
+  async function keepDoor() {
+    if (!store.shared) return;
+    try {
+      const pick = doorPick(), have = doorSaved();
+      if (!pick) return localStorage.removeItem(DOOR);
+      if (have && have.src === pick.src) { localStorage.setItem(DOOR, JSON.stringify({ ...have, ...pick })); return; }
+      const blob = await (await fetch(await store.photoUrl(pick.src))).blob(), pic = await createImageBitmap(blob);
+      const k = Math.min(1, 1600 / Math.max(pic.width, pic.height)), c = h("canvas");
+      c.width = Math.round(pic.width * k); c.height = Math.round(pic.height * k);
+      c.getContext("2d").drawImage(pic, 0, 0, c.width, c.height);
+      localStorage.setItem(DOOR, JSON.stringify({ ...pick, ratio: c.width / c.height, data: c.toDataURL("image/jpeg", 0.8) }));
+    } catch (e) { console.warn("Sign-in photo not kept", e); }
+  }
+  function door() {
+    const d = doorSaved();
+    if (!d || !/^data:image\/jpeg/.test(d.data)) return h("div.door", Hub.img("images/morning.jpg", { alt: "", loading: "eager" }));
+    const img = Hub.img(d.data, { alt: "", loading: "eager" }), box = h("div.door.framed", img);
+    new ResizeObserver(() => {
+      if (!box.clientHeight) return;
+      const p = place(stacked.matches ? d.phone : d.computer, d.ratio, box.clientWidth / box.clientHeight);
+      Object.assign(img.style, { width: p.w, height: p.h, left: p.l, top: p.t });
+    }).observe(box);
+    return box;
+  }
+  // who: a person, or "everyone" for the photo people see until they pick their own
+  function editDoor(who) {
+    const old = doorRec(who), body = h("div.stack"), all = who === "everyone", mine = who === Hub.me();
+    const usual = () => (all ? null : doorRec("everyone")) || heroRec(); // what shows without one here
+    let src = old && old.photos[0];
+    const d = Hub.dialog(all ? "Everyone's sign-in page photo" : mine ? "Your sign-in page photo" : `${person(who).name}'s sign-in page photo`, body, ".wide");
+    const file = h("input", { type: "file", accept: "image/*,.heic,.heif", onchange: async () => {
+      const f = file.files[0];
+      file.value = "";
+      if (!f) return;
+      try { src = await Hub.shrink(f, 2000); show(false); }
+      catch (e) { Hub.toast(`"${f.name}" couldn't be opened. Try saving it as a JPEG first.`); }
+    } });
+    const pick = () => h("div.actions", h("label.file", icon("upload"), src ? "Choose a different photo" : "Choose a photo", file),
+      old && button(!usual() ? "Go back to the mountains" : all || !doorRec("everyone") ? "Use the home page photo" : "Go back to everyone's photo", null, async () => {
+        try { await store.remove("site", old.id); await keepDoor(); d.close(); Hub.toast("Sign-in page photo changed"); } catch (e) { /* the store already said so */ }
+      }, ".linkish"));
+    async function show(keep) {
+      if (!src) { body.replaceChildren(h("p", all ? "Pick the photo everyone sees when they sign in, until they choose their own." : `${mine ? "You see" : person(who).name + " sees"} ${doorRec("everyone") ? "everyone's photo" : usual() ? "the home page photo" : "the mountains"} right now. Pick a different one here if you like.`), pick()); return; }
+      body.replaceChildren(h("p", "Opening the photo"));
+      const probe = new Image();
+      try { probe.src = await store.photoUrl(src); await probe.decode(); }
+      catch (e) { body.replaceChildren(h("p.error", "This photo couldn't be opened. Choose it again."), pick()); return; }
+      const ratio = probe.naturalWidth / probe.naturalHeight, had = keep && old && old.computer;
+      const computer = { ...(had ? old.computer : START) }, phone = { ...(had ? old.phone : START) };
+      const a = cropper("On a computer", "Drag the photo to move it.", () => 0.9, computer, ratio, src);
+      const b = cropper("On a phone", "It's a band across the top.", () => 1.4, phone, ratio, src);
+      a.el.classList.add("phone"); b.el.classList.add("phone");
+      const save = button("Save photo", null, async () => {
+        save.disabled = true;
+        try { await store.save("site", { id: "door-" + who, photos: [src], ratio, computer, phone }); await keepDoor(); d.close(); Hub.toast("Sign-in page photo saved"); }
+        catch (e) { save.disabled = false; }
+      }, ".primary");
+      body.replaceChildren(pick(), h("div.crop-pair", a.el, b.el), h("div.actions", save, button("Cancel", null, () => d.close())));
+    }
+    show(true);
+  }
+
   function home() {
     const me = Hub.me();
     main.replaceChildren(
@@ -176,6 +251,13 @@
       store.shared && h("section", pwForm),
       h("section", h("h3", "Home page photo"), h("p", "Choose the photo, and crop it separately for computers and phones."),
         h("div.actions", button("Change or crop photo", null, () => { d.close(); editHero(); }))),
+      store.shared && h("section", h("h3", "Sign-in page photo"), h("p", isAdmin() ? "Set the one everyone starts with, or change it for just one person." : "Just for you. It shows on any device you've signed in on before, even while you're signed out."),
+        isAdmin() ? h("div.stack", h("div.people", [{ id: "everyone", name: "Everyone" }, ...CONFIG.people].map((p) => button(p.id === Hub.me() ? "Just me" : p.name, null, () => { d.close(); editDoor(p.id); }))),
+            CONFIG.people.some((p) => doorRec(p.id)) && h("p.meta", `Picked their own: ${Hub.names(CONFIG.people.filter((p) => doorRec(p.id)).map((p) => p.id))}. `, button("Put everyone back on the main photo", null, () => Hub.confirm("Remove everyone's own sign-in photos? They'll see the main one until they pick again.", "Put everyone back", async () => {
+              for (const p of CONFIG.people) if (doorRec(p.id)) await store.remove("site", "door-" + p.id, true);
+              await keepDoor(); d.close(); Hub.refresh(); Hub.toast("Everyone's back on the main photo");
+            }), ".linkish")))
+          : h("div.actions", button("Change or crop photo", null, () => { d.close(); editDoor(Hub.me()); }))),
       h("section", h("h3", "Where things are saved"), h("p", store.shared ? "In the family's private database. Everyone who signs in sees the same thing."
         : store.persistent ? "In this browser, on this device only. Other family members can't see your changes yet."
         : "Nowhere permanent. This browser is blocking storage, so changes vanish when you close the page.")),
@@ -186,7 +268,7 @@
 
   function gate(content) {
     header.replaceChildren(); footer.replaceChildren();
-    main.replaceChildren(h("div.signin", Hub.img("images/morning.jpg", { alt: "", loading: "eager" }), h("div.signin-in", h("p.brand", CONFIG.siteName), content)));
+    main.replaceChildren(h("div.signin", door(), h("div.signin-in", h("p.brand", CONFIG.siteName), content)));
   }
   function signIn() {
     const email = h("input", { type: "email", id: "em", autocomplete: "username", required: true });
@@ -219,7 +301,7 @@
       };
       if (store.shared) { setInterval(sync, 45000); document.addEventListener("visibilitychange", sync); }
     }
-    shown = null; render();
+    shown = null; render(); keepDoor();
     Hub.pages.forEach((p) => p.ready && p.ready());
   }
   boot().catch((e) => {
