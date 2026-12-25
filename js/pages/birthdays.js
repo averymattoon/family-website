@@ -2,6 +2,8 @@
 (function () {
   const { h, icon, button, form, store, auth } = Hub;
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  // One pastel per month, January to December, so a month keeps its color all year
+  const COLORS = ["#ccd3f6", "#c5e2f9", "#bcd3ee", "#bde6e4", "#c3e8c9", "#dcedb8", "#fbeeb0", "#fcdcb4", "#f9c9c4", "#f6c6e0", "#e6cdf3", "#d5caf2"];
   const leap = (y) => new Date(y, 1, 29).getMonth() === 1;
   // February 29 birthdays land on the 28th in other years
   const onYear = (b, y) => new Date(y, b.month - 1, +b.month === 2 && +b.day === 29 && !leap(y) ? 28 : b.day, 12);
@@ -137,12 +139,12 @@
       if (!all.length) { el.append(h("p.empty", "No birthdays yet. Add the first one."), panel()); return; }
       const next = all.filter((x) => x.days === all[0].days), first = new Date().getMonth();
       el.append(
-        h("section.next-up", h("p.soon", next[0].days === 0 ? "Today's birthday:" : "Coming up next:"), h("h2", Hub.list(next.map((x) => x.b.name))),
+        h("section.next-up", { style: { background: COLORS[next[0].b.month - 1] } }, h("p.soon", next[0].days === 0 ? "Today's birthday:" : "Coming up next:"), h("h2", Hub.list(next.map((x) => x.b.name))),
           h("p", [when(next[0].days), short(next[0].b), next.length === 1 && turning(next[0])].filter(Boolean).join(", ")), next.length === 1 && next[0].b.notes && h("p.words", next[0].b.notes)),
         panel(),
         h("section", h("h2", "All year"), h("div.months", d3.range(12).map((i) => (first + i) % 12).map((m) => {
           const l = all.filter((x) => x.b.month === m + 1).sort((x, y) => x.b.day - y.b.day);
-          return l.length > 0 && h("section.month", h("h3", MONTHS[m]), h("ul", l.map((x) => h("li", h("span.day", x.b.day),
+          return l.length > 0 && h("section.month", h("h3", { style: { background: COLORS[m] } }, MONTHS[m]), h("ul", l.map((x) => h("li", h("span.day", x.b.day),
             h("div", h("b", x.b.name), h("span.meta", [x.days === 0 ? "Today" : "", turning(x)].filter(Boolean).join(", ")), x.b.notes && h("p", x.b.notes)),
             button("Edit", null, () => edit(x.b), ".plain")))));
         }))));
