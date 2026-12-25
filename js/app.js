@@ -336,6 +336,10 @@
   }
   boot().catch((e) => {
     console.error(e);
-    gate(h("div.stack", h("h1", "Can't connect right now"), h("p", "The family database didn't answer. If it hasn't been used in a while, Avery may need to wake it up."), button("Try again", null, () => location.reload(), ".primary")));
+    if (e.offline) {
+      addEventListener("online", () => location.reload());
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) location.reload(); });
+    }
+    gate(h("div.stack", h("h1", "Can't connect right now"), h("p", e.offline ? "You're still signed in. Check your connection, and this will open as soon as it's back." : "The family database didn't answer. If it hasn't been used in a while, Avery may need to wake it up."), button("Try again", null, () => location.reload(), ".primary")));
   });
 })();

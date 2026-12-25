@@ -77,9 +77,17 @@
       catch (e) { console.warn(e); if (!["setup", "signin", "busy"].includes(e.message)) { keep(slot(), null); explain(e); Hub.refresh(); } }
       return;
     }
-    const live = store.list("listening").filter((l) => l.live);
-    if (live.some((l) => Date.now() - l.checked > 2 * 36e5)) try { const r = await ask("sync"); if (r.updated.length) await store.refresh(); } catch (e) { console.warn(e); }
+    sync();
+    setInterval(() => document.hidden || sync(), 6e5);
   };
+
+  // Freshens anyone who hasn't been checked in a couple of hours
+  let asked = 0;
+  async function sync() {
+    if (!store.shared || busy || Date.now() - asked < 5 * 6e4 || !store.list("listening").some((l) => l.live && Date.now() - l.checked > 2 * 36e5)) return;
+    asked = Date.now();
+    try { const r = await ask("sync"); if (r.updated.length) await store.refresh(); } catch (e) { console.warn(e); }
+  }
 
   // ---------- Blending ----------
   const connected = () => CONFIG.people.filter((p) => { const l = store.get("listening", p.id); return l && l.tracks.length; });
@@ -178,8 +186,9 @@
     const ready = CONFIG.spotifyClientId && /^https?:$/.test(location.protocol);
     return h("section", h("h2", "Who's in the mix"), h("ul.roster", CONFIG.people.map((p) => {
       const l = store.get("listening", p.id), me = p.id === Hub.me();
-      return h("li", who(p.id), h("span.meta", l ? (l.checked ? (l.accountName ? `Spotify: ${l.accountName}, updated ` : "Updated ") + Hub.date(l.checked) + (l.expired ? ". Needs to connect again" : "") : "Example") : "Not connected yet"),
-        me && ready && h("span.row", busy ? "Working on it" : linked() ? [button("Update now", null, () => work("update", {}, "Your songs are up to date"), ".linkish"), button("Disconnect", null, disconnect, ".linkish")]
+      return h("li", who(p.id), h("span.meta", !l ? "Not connected yet" : l.sample ? "Example" : l.expired ? "Needs to connect again" : !l.live ? "Not live yet"
+        : "Live, checked " + new Date(l.checked).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })),
+        me && ready && h("span.row", busy ? "Working on it" : linked() ? button("Disconnect", null, disconnect, ".linkish")
           : [button(l && !l.sample ? "Reconnect my Spotify" : "Connect my Spotify", null, askConnect), l && !l.sample && button("Remove my songs", null, disconnect, ".linkish")]));
     })),
     !ready && h("p.note", CONFIG.spotifyClientId ? "Spotify can only connect once the site is at its web address, not when it's opened as a file." : "Spotify isn't set up yet. Once it is, a connect button shows up next to your name."));
@@ -191,6 +200,7 @@
     status: () => (people().length ? heading() : "Waiting for the first Spotify"),
     action: () => (people().length ? [linked() && button("Save to my Spotify", null, savePlaylist, ".primary"), button("Shuffle", null, () => { seed++; Hub.refresh(); })].filter(Boolean) : []),
     render(el) {
+      sync();
       const list = mix(), both = [...shared()].slice(0, 8), pic = cover(), story = Hub.photoStory(pic);
       el.append(...[
         connected().length > 1 && picker(),

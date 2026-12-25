@@ -216,7 +216,9 @@ window.Hub = { pages: [] };
   Hub.auth = {
     async check() { // "ready", "signin", or "unlinked"
       if (!shared) return "ready";
-      const { data } = await cloud.sb.auth.getSession();
+      const { data, error } = await cloud.sb.auth.getSession();
+      // Not being able to renew because there's no signal isn't the same as being signed out
+      if (!data.session && error && !(error.status >= 400 && error.status < 500 && error.status !== 429)) throw Object.assign(new Error("offline"), { offline: true });
       if (!data.session) return "signin";
       const r = await cloud.sb.from("members").select("person").eq("user_id", data.session.user.id).maybeSingle();
       if (r.error) throw r.error;
